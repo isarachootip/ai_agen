@@ -21,6 +21,7 @@ from app.api.notifications import create_notifications_router
 from app.api.pdpa import create_pdpa_router
 from app.api.playground import create_playground_router
 from app.api.team import create_team_router
+from app.api.voice_ws import create_voice_ws_router
 from app.api.webhooks import create_webhooks_router
 from app.api.webhooks_meta import create_meta_webhooks_router
 from app.api.widget import create_widget_router
@@ -40,6 +41,7 @@ from app.services.omise import HttpxOmiseClient, OmiseClient
 from app.services.omise_mock import MockOmiseClient
 from app.services.rate_limit import RateLimiter, RedisRateLimiter
 from app.voice import SpeechToTextClient, TextToSpeechClient
+from app.voice.realtime import RealtimeVoiceProvider
 
 
 def create_app(
@@ -53,6 +55,7 @@ def create_app(
     llm_client: LLMClient | None = None,
     stt_client: SpeechToTextClient | None = None,
     tts_client: TextToSpeechClient | None = None,
+    voice_provider: RealtimeVoiceProvider | None = None,
     channel_tester: ChannelTester | None = None,
     omise_client: OmiseClient | None = None,
     rate_limiter: RateLimiter | None = None,
@@ -166,14 +169,16 @@ def create_app(
     application.include_router(create_media_router(storage=object_storage, settings=cfg))
     application.include_router(
         create_widget_router(
-            session_factory=session_factory,
-            settings=cfg,
-            rate_limiter=limiter,
-            embedder=embedder,
-            llm_client=llm_client,
-            storage=object_storage,
-            stt_client=stt_client,
-            tts_client=tts_client,
+            session_factory=session_factory, settings=cfg, rate_limiter=limiter,
+            embedder=embedder, llm_client=llm_client, storage=object_storage,
+            stt_client=stt_client, tts_client=tts_client,
+        )
+    )
+    application.include_router(
+        create_voice_ws_router(
+            session_factory=session_factory, settings=cfg, rate_limiter=limiter,
+            adapter_factory=outbound_adapters, embedder=embedder,
+            voice_provider=voice_provider,
         )
     )
     return application

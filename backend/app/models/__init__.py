@@ -6,6 +6,7 @@ from app.models.knowledge import Chunk, Document
 from app.models.messaging import Channel, Conversation, Message, UnansweredQuestion
 from app.models.operations import Notification, WebhookEvent
 from app.models.tenant import BotSetting, Subscription, Tenant, UsageMonthly, User
+from app.models.voice import VoiceSession
 
 __all__ = [
     "Base",
@@ -22,5 +23,6 @@ __all__ = [
     "UnansweredQuestion",
     "UsageMonthly",
     "User",
+    "VoiceSession",
     "WebhookEvent",
 ]

@@ -1,5 +1,6 @@
 """Helper utilities for Web Chat Widget metadata lookup and voice upload handling."""
 
+from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, UploadFile, status
@@ -43,12 +44,24 @@ def enforce_widget_origin(origin: str | None, allowed_csv: str) -> None:
         )
 
 
+@dataclass(frozen=True)
+class WidgetMeta:
+    """Resolved public configuration and tenant ownership for an active web widget."""
+
+    tenant_id: UUID
+    shop_name: str
+    greeting: str
+    accent_color: str
+    allowed_origins: str
+    realtime_voice_enabled: bool = False
+
+
 async def load_widget_meta(
     session_factory: async_sessionmaker[AsyncSession],
     *,
     channel_id: UUID,
     settings: Settings,
-) -> tuple[UUID, str, str, str, str]:
+) -> WidgetMeta:
     """Resolve active web channel metadata under FORCE RLS."""
     async with session_factory() as lookup, lookup.begin():
         tenant_id = await resolve_channel_tenant(lookup, channel_id)
@@ -76,12 +89,13 @@ async def load_widget_meta(
         ).scalar_one()
         shop_name = bot.shop_name if bot else tenant.name
         greeting = bot.greeting if bot else "สวัสดีค่ะ มีอะไรให้ช่วยดูแลสอบถามได้เลยนะคะ"
-        return (
-            tenant_id,
-            shop_name,
-            greeting,
-            creds.get("accent_color", "#0f766e"),
-            creds.get("allowed_origins", ""),
+        return WidgetMeta(
+            tenant_id=tenant_id,
+            shop_name=shop_name,
+            greeting=greeting,
+            accent_color=creds.get("accent_color", "#0f766e"),
+            allowed_origins=creds.get("allowed_origins", ""),
+            realtime_voice_enabled=bool(bot.realtime_voice_enabled) if bot else False,
         )
 
 

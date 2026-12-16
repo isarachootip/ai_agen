@@ -20,6 +20,7 @@ class BotSettingsResponse(BaseModel):
     auto_return_hours: int
     voice_reply_enabled: bool = False
     voice_name: str = "Kore"
+    realtime_voice_enabled: bool = False
 
 
 class UpdateBotSettingsRequest(BaseModel):
@@ -37,3 +38,4 @@ class UpdateBotSettingsRequest(BaseModel):
     auto_return_hours: int = Field(default=24, ge=0, le=720)
     voice_reply_enabled: bool = False
     voice_name: str = Field(default="Kore", min_length=1, max_length=64)
+    realtime_voice_enabled: bool = False

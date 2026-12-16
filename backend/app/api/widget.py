@@ -72,25 +72,26 @@ def create_widget_router(
         channel_id: UUID,
         origin: str | None = Header(default=None, alias="Origin"),
     ) -> WidgetConfigResponse:
-        _, shop_name, greeting, accent, allowed_csv = await load_widget_meta(
-            session_factory, channel_id=channel_id, settings=settings
-        )
-        enforce_widget_origin(origin, allowed_csv)
+        meta = await load_widget_meta(session_factory, channel_id=channel_id, settings=settings)
+        enforce_widget_origin(origin, meta.allowed_origins)
         return WidgetConfigResponse(
-            channel_id=channel_id, shop_name=shop_name, greeting=greeting, accent_color=accent
+            channel_id=channel_id,
+            shop_name=meta.shop_name,
+            greeting=meta.greeting,
+            accent_color=meta.accent_color,
+            realtime_voice_enabled=meta.realtime_voice_enabled,
         )
 
     @router.get("/{channel_id}/embed.js")
     async def get_widget_embed_js(channel_id: UUID) -> Response:
-        _, shop_name, greeting, accent, _ = await load_widget_meta(
-            session_factory, channel_id=channel_id, settings=settings
-        )
+        meta = await load_widget_meta(session_factory, channel_id=channel_id, settings=settings)
         js = render_widget_embed_js(
             api_base_url=settings.public_api_base_url,
             channel_id=channel_id,
-            shop_name=shop_name,
-            greeting=greeting,
-            accent_color=accent,
+            shop_name=meta.shop_name,
+            greeting=meta.greeting,
+            accent_color=meta.accent_color,
+            realtime_voice_enabled=meta.realtime_voice_enabled,
         )
         return Response(content=js, media_type="application/javascript; charset=utf-8")
 
@@ -100,10 +101,8 @@ def create_widget_router(
         body: WidgetSendRequest,
         origin: str | None = Header(default=None, alias="Origin"),
     ) -> WidgetSendResponse:
-        tenant_id, _, _, _, allowed_csv = await load_widget_meta(
-            session_factory, channel_id=channel_id, settings=settings
-        )
-        enforce_widget_origin(origin, allowed_csv)
+        meta = await load_widget_meta(session_factory, channel_id=channel_id, settings=settings)
+        enforce_widget_origin(origin, meta.allowed_origins)
         emb, llm = _get_rag()
         adapter = WebWidgetChannelAdapter(visitor_name=body.customer_name)
         event = InboundEvent(
@@ -116,7 +115,7 @@ def create_widget_router(
         )
         outcome = await handle_line_event(
             session_factory, emb, llm, InMemoryBurstDebouncer(), settings,
-            tenant_id=tenant_id, channel_id=channel_id, event=event,
+            tenant_id=meta.tenant_id, channel_id=channel_id, event=event,
             adapter=adapter, rate_limiter=rate_limiter,
         )
         return WidgetSendResponse(
@@ -135,16 +134,14 @@ def create_widget_router(
         duration_ms: Annotated[int | None, Form()] = None,
         origin: str | None = Header(default=None, alias="Origin"),
     ) -> WidgetSendResponse:
-        tenant_id, _, _, _, allowed_csv = await load_widget_meta(
-            session_factory, channel_id=channel_id, settings=settings
-        )
-        enforce_widget_origin(origin, allowed_csv)
+        meta = await load_widget_meta(session_factory, channel_id=channel_id, settings=settings)
+        enforce_widget_origin(origin, meta.allowed_origins)
         emb, llm = _get_rag()
         stt, tts = _get_voice()
         return await process_widget_voice_upload(
             session_factory=session_factory, embedder=emb, llm_client=llm, settings=settings,
             rate_limiter=rate_limiter, storage=storage, stt_client=stt, tts_client=tts,
-            tenant_id=tenant_id, channel_id=channel_id, visitor_id=visitor_id,
+            tenant_id=meta.tenant_id, channel_id=channel_id, visitor_id=visitor_id,
             customer_name=customer_name, duration_ms=duration_ms, file=file,
         )
 
@@ -154,10 +151,9 @@ def create_widget_router(
         visitor_id: Annotated[str, Query(min_length=3, max_length=128)],
         origin: str | None = Header(default=None, alias="Origin"),
     ) -> WidgetMessagesResponse:
-        tenant_id, _, _, _, allowed_csv = await load_widget_meta(
-            session_factory, channel_id=channel_id, settings=settings
-        )
-        enforce_widget_origin(origin, allowed_csv)
+        meta = await load_widget_meta(session_factory, channel_id=channel_id, settings=settings)
+        enforce_widget_origin(origin, meta.allowed_origins)
+        tenant_id = meta.tenant_id
         async with tenant_scoped_session(session_factory, tenant_id) as session:
             conv = (
                 await session.execute(

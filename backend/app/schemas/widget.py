@@ -13,6 +13,7 @@ class WidgetConfigResponse(BaseModel):
     greeting: str
     accent_color: str
     voice_enabled: bool = True
+    realtime_voice_enabled: bool = False
 
 
 class WidgetSendRequest(BaseModel):

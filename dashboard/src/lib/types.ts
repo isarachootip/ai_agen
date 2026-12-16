@@ -72,6 +72,7 @@ export interface BotSettings {
   auto_return_hours: number;
   voice_reply_enabled: boolean;
   voice_name: string;
+  realtime_voice_enabled: boolean;
 }
 
 export interface PlaygroundSource {
@@ -153,4 +154,21 @@ export interface TeamMember {
   email: string;
   role: UserRole;
   created_at: string;
+}
+
+export interface VoiceSessionItem {
+  id: string;
+  channel_id: string | null;
+  conversation_id: string | null;
+  source: string;
+  status: string;
+  provider: string;
+  model: string;
+  voice_name: string;
+  external_caller_id: string | null;
+  started_at: string;
+  ended_at: string | null;
+  duration_seconds: number;
+  turn_count: number;
+  handoff_triggered: boolean;
 }

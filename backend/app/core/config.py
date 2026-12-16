@@ -65,6 +65,11 @@ class Settings(BaseSettings):
     voice_max_duration_ms: int = Field(default=120_000, ge=1000)
     voice_media_url_ttl_seconds: int = Field(default=3600, ge=60)
 
+    # Real-time Live Voicebot (Gemini Live API or Mock for offline dev/tests)
+    voice_live_provider: Literal["gemini", "mock"] = "gemini"
+    voice_live_model: str = "gemini-2.5-flash-native-audio-preview-12-2025"
+    voice_live_max_session_seconds: int = Field(default=300, ge=15, le=3600)
+
     # Security & Auth
     fernet_key: str = ""
     supabase_url: str = ""

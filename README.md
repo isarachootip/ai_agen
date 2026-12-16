@@ -166,3 +166,11 @@ npm run test:e2e
   - **Facebook Messenger & Instagram DM**: Downloads inbound audio from allowlisted Meta CDN hosts (SSRF-guarded), transcribes, and replies with text (+ optional audio attachment).
   - **Web Chat Widget**: Includes a microphone button (`MediaRecorder`) uploading to `POST /widget/{channel_id}/voice` and inline `<audio controls>` playback in chat bubbles and Dashboard `/inbox`.
 - **Signed Audio Streaming**: Outbound/inbound voice clips are stored under `voice/{tenant_id}/{conversation_id}/...` in S3/MinIO and streamed via time-limited HMAC-signed tokens at `GET /media/voice/{token}` (with automatic text-only fallback if TTS or channel audio delivery fails).
+
+## Voicebot Phase 2 — Real-time Web Voicebot (Gemini Live API + WebSocket)
+
+- **Pluggable Live Voice Engine**: Configured via `VOICE_LIVE_PROVIDER` (`gemini` using `google-genai` Live API or `mock` for offline dev/tests), `VOICE_LIVE_MODEL`, and `VOICE_LIVE_MAX_SESSION_SECONDS` (default `300`).
+- **Grounded Voice Tools under `FORCE RLS`**: Live voice sessions expose `search_shop_knowledge` (Thai hybrid `pgvector` + `tsvector` RRF retrieval) and `handoff_to_human` (`execute_handoff` -> Inbox + LINE alert) directly as real-time function tools.
+- **Full-Duplex WebSocket Endpoints**:
+  - **Public Web Widget**: `WS /widget/{channel_id}/live?visitor_id=...` (16kHz PCM16 in / 24kHz PCM16 out, barge-in `interrupted`, live captions, persisted to `messages` and `voice_sessions`). Enable per shop via `realtime_voice_enabled` in `/settings/bot`.
+  - **Dashboard Live Voice Playground**: `WS /playground/live?token=<jwt>` available directly inside `/playground` ("โทรคุยเสียงสด" tab) and call logs at `GET /voice/sessions`.

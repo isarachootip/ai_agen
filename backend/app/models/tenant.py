@@ -113,6 +113,11 @@ class BotSetting(Base):
         nullable=False,
         default="Kore",
     )
+    realtime_voice_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
 
 
 class Subscription(Base):

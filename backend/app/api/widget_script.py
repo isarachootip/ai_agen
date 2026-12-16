@@ -3,6 +3,8 @@
 import json
 from uuid import UUID
 
+from app.api.widget_live_js import WIDGET_LIVE_VOICE_JS
+
 _WIDGET_TEMPLATE = """(function(){
   var CFG=__CFG__;
   var KEY="shopai_visitor_"+CFG.channelId;
@@ -45,6 +47,8 @@ _WIDGET_TEMPLATE = """(function(){
   frm.appendChild(inp);frm.appendChild(snd);
   box.appendChild(hdr);box.appendChild(log);box.appendChild(frm);
   root.appendChild(box);root.appendChild(btn);document.body.appendChild(root);
+  __LIVE_JS__
+  initLiveVoice(hdr,box,CFG,vid,function(){lastKey="";poll();});
   function addMsg(role,text,audioUrl){
     var d=document.createElement("div");
     d.style.cssText=role==="customer"
@@ -125,8 +129,9 @@ def render_widget_embed_js(
     shop_name: str,
     greeting: str,
     accent_color: str,
+    realtime_voice_enabled: bool = False,
 ) -> str:
-    """Render an embeddable vanilla JS chat widget script with zero external dependencies."""
+    """Render an embeddable vanilla JS chat widget script with Voice Note + Live Call UI."""
     cfg_json = json.dumps(
         {
             "apiBase": api_base_url.rstrip("/"),
@@ -134,7 +139,9 @@ def render_widget_embed_js(
             "shopName": shop_name,
             "greeting": greeting,
             "accent": accent_color or "#0f766e",
+            "realtimeVoice": realtime_voice_enabled,
         },
         ensure_ascii=False,
     )
-    return _WIDGET_TEMPLATE.replace("__CFG__", cfg_json)
+    rendered = _WIDGET_TEMPLATE.replace("__CFG__", cfg_json)
+    return rendered.replace("__LIVE_JS__", WIDGET_LIVE_VOICE_JS)

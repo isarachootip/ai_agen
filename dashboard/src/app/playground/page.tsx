@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Send, FileText, AlertTriangle } from "lucide-react";
+import { Send, FileText, AlertTriangle, MessageSquare, PhoneCall } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { PlaygroundAskResponse, PlaygroundSource } from "@/lib/types";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { LiveVoicePanel } from "@/components/playground/live-voice-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -20,6 +21,7 @@ interface Turn {
 }
 
 function PlaygroundContent() {
+  const [mode, setMode] = useState<"text" | "voice">("text");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [question, setQuestion] = useState("");
   const [sending, setSending] = useState(false);
@@ -60,12 +62,32 @@ function PlaygroundContent() {
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4">
-      <div className="flex items-center justify-between rounded-lg border border-teal-200 bg-teal-50 px-4 py-2.5 text-xs text-teal-900">
-        <span>โหมดทดสอบ Playground ใช้ฐานความรู้จริงของร้านคุณและไม่หักโควต้าข้อความรายเดือน</span>
-        <Badge tone="info">ฟรี ไม่หักโควต้า</Badge>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal-200 bg-teal-50 px-4 py-2.5 text-xs text-teal-900">
+        <span>โหมดทดสอบ Playground ใช้ฐานความรู้จริงของร้านคุณ (แชทข้อความไม่หักโควต้า)</span>
+        <div className="flex items-center gap-1.5">
+          <Button
+            size="sm"
+            variant={mode === "text" ? "primary" : "outline"}
+            onClick={() => setMode("text")}
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+            <span>แชทข้อความ</span>
+          </Button>
+          <Button
+            size="sm"
+            variant={mode === "voice" ? "primary" : "outline"}
+            onClick={() => setMode("voice")}
+          >
+            <PhoneCall className="h-3.5 w-3.5" />
+            <span>โทรคุยเสียงสด</span>
+          </Button>
+        </div>
       </div>
 
-      <Card className="flex min-h-[420px] flex-col">
+      {mode === "voice" ? (
+        <LiveVoicePanel />
+      ) : (
+        <Card className="flex min-h-[420px] flex-col">
         <CardContent className="flex-1 space-y-4 overflow-y-auto p-5">
           {turns.length === 0 ? (
             <div className="py-16 text-center text-sm text-slate-400">
@@ -121,7 +143,8 @@ function PlaygroundContent() {
             <span>{sending ? "กำลังคิด..." : "ส่งคำถาม"}</span>
           </Button>
         </form>
-      </Card>
+        </Card>
+      )}
 
       {error ? (
         <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">

@@ -48,6 +48,24 @@ export function VoiceSettingsCard({ form, onChange }: VoiceSettingsCardProps) {
           </span>
         </label>
 
+        <label className="flex items-start gap-2.5 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={form.realtime_voice_enabled}
+            onChange={(e) => onChange({ ...form, realtime_voice_enabled: e.target.checked })}
+          />
+          <span>
+            <span className="font-medium text-slate-900">
+              เปิดใช้งานโทรคุยเสียงสดแบบ Real-time (Live Voicebot) บน Web Widget
+            </span>
+            <span className="block text-xs text-slate-500">
+              แสดงปุ่ม &quot;โทรสด&quot; บนหน้าต่างแชทเว็บไซต์ ลูกค้าสามารถคุยโต้ตอบเสียงสองทางแบบพูดแทรกได้
+              โดย AI จะค้นฐานความรู้ร้านและส่งต่อแอดมินอัตโนมัติ
+            </span>
+          </span>
+        </label>
+
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-700">
             โทนเสียงของ AI (Voice Preset)
@@ -55,7 +73,7 @@ export function VoiceSettingsCard({ form, onChange }: VoiceSettingsCardProps) {
           <select
             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-100"
             value={form.voice_name}
-            disabled={!form.voice_reply_enabled}
+            disabled={!form.voice_reply_enabled && !form.realtime_voice_enabled}
             onChange={(e) => onChange({ ...form, voice_name: e.target.value })}
           >
             {VOICE_OPTIONS.map((opt) => (

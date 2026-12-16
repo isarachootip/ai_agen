@@ -25,6 +25,7 @@ def _to_response(setting: BotSetting, auto_return_hours: int) -> BotSettingsResp
         auto_return_hours=auto_return_hours,
         voice_reply_enabled=setting.voice_reply_enabled,
         voice_name=setting.voice_name,
+        realtime_voice_enabled=setting.realtime_voice_enabled,
     )
 
 
@@ -93,6 +94,7 @@ async def update_bot_settings(
         setting.handoff_notify_target_id = target_id
         setting.voice_reply_enabled = payload.voice_reply_enabled
         setting.voice_name = payload.voice_name.strip() or "Kore"
+        setting.realtime_voice_enabled = payload.realtime_voice_enabled
 
         tenant.name = setting.shop_name
         tenant.auto_return_hours = payload.auto_return_hours
