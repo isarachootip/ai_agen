@@ -4,17 +4,19 @@ import { useState } from "react";
 import { Plug } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { ChannelItem } from "@/lib/types";
+import { PhoneChannelFields } from "@/components/channels/phone-channel-fields";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
-type PlatformTab = "line" | "facebook" | "instagram" | "web";
+type PlatformTab = "line" | "facebook" | "instagram" | "web" | "phone";
 
 const PLATFORM_TABS: Array<{ id: PlatformTab; label: string }> = [
   { id: "line", label: "LINE OA" },
   { id: "facebook", label: "Facebook Messenger" },
   { id: "instagram", label: "Instagram DM" },
   { id: "web", label: "Web Chat Widget" },
+  { id: "phone", label: "Phone / SIP (Twilio)" },
 ];
 
 interface ChannelConnectFormProps {
@@ -30,6 +32,9 @@ export function ChannelConnectForm({ onCreated, onError }: ChannelConnectFormPro
   const [verifyToken, setVerifyToken] = useState("");
   const [origins, setOrigins] = useState("");
   const [accentColor, setAccentColor] = useState("#0f766e");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [twilioSid, setTwilioSid] = useState("");
+  const [handoffPhone, setHandoffPhone] = useState("");
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -45,6 +50,11 @@ export function ChannelConnectForm({ onCreated, onError }: ChannelConnectFormPro
         payload.page_access_token = token;
         payload.webhook_secret = secret;
         if (verifyToken.trim()) payload.verify_token = verifyToken.trim();
+      } else if (platform === "phone") {
+        payload.phone_number = phoneNumber.trim();
+        payload.webhook_secret = secret;
+        if (twilioSid.trim()) payload.twilio_account_sid = twilioSid.trim();
+        if (handoffPhone.trim()) payload.handoff_phone_number = handoffPhone.trim();
       } else {
         payload.allowed_origins = origins
           .split(",")
@@ -56,11 +66,8 @@ export function ChannelConnectForm({ onCreated, onError }: ChannelConnectFormPro
         method: "POST",
         body: JSON.stringify(payload),
       });
-      setName("");
-      setToken("");
-      setSecret("");
-      setVerifyToken("");
-      setOrigins("");
+      setName(""); setToken(""); setSecret(""); setVerifyToken("");
+      setOrigins(""); setPhoneNumber(""); setTwilioSid(""); setHandoffPhone("");
       await onCreated();
     } catch (err) {
       onError(err instanceof ApiError ? err.message : "เพิ่มช่องทางไม่สำเร็จ");
@@ -102,7 +109,18 @@ export function ChannelConnectForm({ onCreated, onError }: ChannelConnectFormPro
             />
           </div>
 
-          {platform === "web" ? (
+          {platform === "phone" ? (
+            <PhoneChannelFields
+              phoneNumber={phoneNumber}
+              accountSid={twilioSid}
+              authToken={secret}
+              handoffPhone={handoffPhone}
+              onPhoneNumberChange={setPhoneNumber}
+              onAccountSidChange={setTwilioSid}
+              onAuthTokenChange={setSecret}
+              onHandoffPhoneChange={setHandoffPhone}
+            />
+          ) : platform === "web" ? (
             <>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">

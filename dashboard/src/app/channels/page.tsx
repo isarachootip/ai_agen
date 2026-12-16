@@ -5,6 +5,7 @@ import { apiFetch, ApiError } from "@/lib/api";
 import type { ChannelItem, ChannelTestResponse } from "@/lib/types";
 import { ChannelCard } from "@/components/channels/channel-card";
 import { ChannelConnectForm } from "@/components/channels/channel-connect-form";
+import { VoiceSessionsCard } from "@/components/channels/voice-sessions-card";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -73,11 +74,13 @@ function ChannelsContent() {
         {channels.length === 0 ? (
           <Card>
             <CardContent className="text-sm text-slate-500">
-              ยังไม่มีช่องทางแชทที่เชื่อมต่อไว้ เลือก LINE OA, Facebook, Instagram หรือ Web Widget ด้านบนได้เลย
+              ยังไม่มีช่องทางที่เชื่อมต่อไว้ เลือก LINE OA, Facebook, Instagram, Web Widget หรือ Phone/SIP ด้านบนได้เลย
             </CardContent>
           </Card>
         ) : null}
       </div>
+
+      <VoiceSessionsCard />
     </div>
   );
 }
@@ -85,8 +88,8 @@ function ChannelsContent() {
 export default function ChannelsPage() {
   return (
     <DashboardShell
-      title="ช่องทางแชท (Channels)"
-      subtitle="เชื่อมต่อ LINE OA, Facebook Messenger, Instagram DM และฝัง Web Chat Widget บนเว็บไซต์ร้าน"
+      title="ช่องทางแชทและโทรศัพท์ (Channels)"
+      subtitle="เชื่อมต่อ LINE OA, Facebook, Instagram, Web Widget และสายโทรศัพท์ Phone / SIP (Twilio)"
     >
       {() => <ChannelsContent />}
     </DashboardShell>

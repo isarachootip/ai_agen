@@ -24,7 +24,11 @@ export function ChannelCard({
   onDelete,
 }: ChannelCardProps) {
   const isWeb = channel.type === "web";
-  const copyLabel = isWeb ? "Embed Script:" : "Webhook URL:";
+  const copyLabel = isWeb
+    ? "Embed Script:"
+    : channel.type === "phone"
+      ? "Voice Webhook URL (Twilio):"
+      : "Webhook URL:";
   const copyValue = isWeb && channel.embed_snippet ? channel.embed_snippet : channel.webhook_url;
 
   return (

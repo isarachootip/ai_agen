@@ -24,6 +24,7 @@ from app.api.team import create_team_router
 from app.api.voice_ws import create_voice_ws_router
 from app.api.webhooks import create_webhooks_router
 from app.api.webhooks_meta import create_meta_webhooks_router
+from app.api.webhooks_phone import create_phone_webhooks_router
 from app.api.widget import create_widget_router
 from app.channels.factory import ChannelAdapterFactory, DatabaseChannelAdapterFactory
 from app.core.config import Settings, get_settings
@@ -177,6 +178,13 @@ def create_app(
     application.include_router(
         create_voice_ws_router(
             session_factory=session_factory, settings=cfg, rate_limiter=limiter,
+            adapter_factory=outbound_adapters, embedder=embedder,
+            voice_provider=voice_provider,
+        )
+    )
+    application.include_router(
+        create_phone_webhooks_router(
+            session_factory=session_factory, settings=cfg,
             adapter_factory=outbound_adapters, embedder=embedder,
             voice_provider=voice_provider,
         )

@@ -44,7 +44,7 @@ export interface DocumentItem {
 
 export interface ChannelItem {
   id: string;
-  type: "line" | "facebook" | "instagram" | "web";
+  type: "line" | "facebook" | "instagram" | "web" | "phone";
   name: string;
   active: boolean;
   webhook_url: string;

@@ -79,6 +79,19 @@ def _build_credentials_and_secret(payload: CreateChannelRequest) -> tuple[dict[s
         verify_token = (payload.verify_token or "").strip() or secret
         return {"page_access_token": token, "verify_token": verify_token}, secret
 
+    if payload.type == "phone":
+        phone_num = (payload.phone_number or "").strip()
+        auth_token = (payload.webhook_secret or "").strip()
+        if not phone_num:
+            raise ValueError("phone_number (E.164, e.g. +6621234567) is required")
+        if len(auth_token) < 6:
+            raise ValueError("webhook_secret (Twilio Auth Token) is required")
+        return {
+            "phone_number": phone_num,
+            "twilio_account_sid": (payload.twilio_account_sid or "").strip(),
+            "handoff_phone_number": (payload.handoff_phone_number or "").strip(),
+        }, auth_token
+
     origins = ",".join(o.strip().rstrip("/") for o in payload.allowed_origins if o.strip())
     accent = payload.accent_color.strip() or "#0f766e"
     secret = (payload.webhook_secret or "").strip() or secrets.token_urlsafe(24)
@@ -112,7 +125,6 @@ async def create_channel(
             raise ChannelLimitExceededError(
                 f"Channel limit reached ({plan.max_channels} for plan '{plan.name}')"
             )
-
         channel = Channel(
             id=uuid4(), tenant_id=tenant_id, type=payload.type, name=cleaned_name,
             credentials_encrypted=encrypted, webhook_secret=webhook_secret, active=True,
@@ -177,17 +189,17 @@ async def test_channel_connection(
             raise ChannelNotFoundError(f"Channel {channel_id} not found")
         ch_type, ch_name = channel.type, channel.name
         creds = decrypt_credentials(channel.credentials_encrypted, fernet_key=settings.fernet_key)
-
     if ch_type == "line":
         token = creds.get("channel_access_token", "").strip()
         if not token:
             return ChannelTestResponse(ok=False, error="Missing channel_access_token")
         return await tester.test_line_token(token)
-
     if ch_type in {"facebook", "instagram"}:
         tok = (creds.get("page_access_token", "") or creds.get("channel_access_token", "")).strip()
         if not tok:
             return ChannelTestResponse(ok=False, error="Missing page_access_token")
         return await tester.test_meta_token(tok, platform=ch_type)
-
+    if ch_type == "phone":
+        basic = creds.get("phone_number", "").strip() or str(channel_id)
+        return ChannelTestResponse(ok=True, bot_name=ch_name, basic_id=basic)
     return ChannelTestResponse(ok=True, bot_name=ch_name, basic_id=str(channel_id))

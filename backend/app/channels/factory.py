@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.channels.base import ChannelAdapter
 from app.channels.line import LineChannelAdapter
 from app.channels.meta import MetaChannelAdapter
+from app.channels.phone import PhoneChannelAdapter
 from app.channels.web import WebWidgetChannelAdapter
 from app.core.crypto import decrypt_credentials
 from app.core.tenant_context import tenant_scoped_session
@@ -94,5 +95,8 @@ async def resolve_channel_adapter(
 
     if channel_type == "web":
         return WebWidgetChannelAdapter()
+
+    if channel_type == "phone":
+        return PhoneChannelAdapter()
 
     raise ValueError(f"Unsupported channel type for outbound delivery: {channel_type}")

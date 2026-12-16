@@ -174,3 +174,9 @@ npm run test:e2e
 - **Full-Duplex WebSocket Endpoints**:
   - **Public Web Widget**: `WS /widget/{channel_id}/live?visitor_id=...` (16kHz PCM16 in / 24kHz PCM16 out, barge-in `interrupted`, live captions, persisted to `messages` and `voice_sessions`). Enable per shop via `realtime_voice_enabled` in `/settings/bot`.
   - **Dashboard Live Voice Playground**: `WS /playground/live?token=<jwt>` available directly inside `/playground` ("โทรคุยเสียงสด" tab) and call logs at `GET /voice/sessions`.
+
+## Voicebot Phase 3 — Phone / SIP Call Center Voicebot (Twilio Media Streams)
+
+1. In the Dashboard (`/channels`), select **Phone / SIP (Twilio)**, enter your shop's **Phone Number** (`+66...`), **Twilio Auth Token**, optional **Twilio Account SID**, and optional **Handoff Transfer Phone Number** (`+66...` for live `<Dial>` transfer when human handoff triggers).
+2. Copy the generated **Voice Webhook URL** (`/webhooks/phone/{channel_id}`) into Twilio Phone Number -> Voice Configuration -> "A call comes in" (HTTP POST) or your Twilio Elastic SIP Trunk / PBX webhook.
+3. Inbound calls are verified via `X-Twilio-Signature`, bridged over `WS /webhooks/phone/{channel_id}/stream` using a pure-Python G.711 μ-law 8kHz <-> PCM16 16kHz/24kHz codec into the shared Gemini Live + Thai Hybrid RAG engine, with instant barge-in (`clear`), DTMF `0` operator escalation, live `<Dial>` transfer, and call logs shown in `/channels`.

@@ -27,7 +27,7 @@ class Channel(Base):
     __tablename__ = "channels"
     __table_args__ = (
         CheckConstraint(
-            "type IN ('line', 'facebook', 'instagram', 'web')",
+            "type IN ('line', 'facebook', 'instagram', 'web', 'phone')",
             name="type_valid",
         ),
     )
