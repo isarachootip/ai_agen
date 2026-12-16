@@ -1,0 +1,28 @@
+# Bare-VPS overlay adding Caddy automatic HTTPS + WebSocket (wss://) reverse proxy.
+# Usage on VPS (ignores docker-compose.override.yml):
+#   docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN in .env (e.g. app.yourdomain.com)}
+      API_DOMAIN: ${API_DOMAIN:?Set API_DOMAIN in .env (e.g. api.yourdomain.com)}
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      dashboard:
+        condition: service_started
+
+volumes:
+  caddy_data:
+  caddy_config:

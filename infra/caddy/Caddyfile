@@ -1,0 +1,13 @@
+# Caddy Auto-HTTPS & WebSocket Reverse Proxy for Bare Ubuntu VPS.
+# Set APP_DOMAIN (e.g. app.yourdomain.com) and API_DOMAIN (e.g. api.yourdomain.com) in .env.
+
+{$APP_DOMAIN} {
+    encode zstd gzip
+    reverse_proxy dashboard:3000
+}
+
+{$API_DOMAIN} {
+    encode zstd gzip
+    # Caddy natively proxies HTTP, SSE, and WebSockets (wss://) for Live Voice & Twilio Streams.
+    reverse_proxy backend:8000
+}

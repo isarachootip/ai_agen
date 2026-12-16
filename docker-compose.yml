@@ -1,12 +1,64 @@
+x-backend-env: &backend-env
+  APP_ENV: ${APP_ENV:-production}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  APP_DB_PASSWORD: ${APP_DB_PASSWORD:-app_dev_password}
+  DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://app_user:app_dev_password@postgres:5432/chatbot}
+  DATABASE_MIGRATION_URL: ${DATABASE_MIGRATION_URL:-postgresql+asyncpg://postgres:postgres_dev_password@postgres:5432/chatbot}
+  TEST_DATABASE_URL: ${TEST_DATABASE_URL:-postgresql+asyncpg://app_user:app_dev_password@postgres:5432/chatbot_test}
+  TEST_DATABASE_MIGRATION_URL: ${TEST_DATABASE_MIGRATION_URL:-postgresql+asyncpg://postgres:postgres_dev_password@postgres:5432/chatbot_test}
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+  S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://minio:9000}
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin_dev_password}
+  S3_BUCKET: ${S3_BUCKET:-knowledge-base}
+  EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-gemini}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-gemini-embedding-001}
+  EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-1024}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GEMINI_USE_VERTEXAI: ${GEMINI_USE_VERTEXAI:-false}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  LLM_DEFAULT_MODEL: ${LLM_DEFAULT_MODEL:-gemini-3.5-flash-lite}
+  LLM_ESCALATION_MODEL: ${LLM_ESCALATION_MODEL:-gemini-3.8-flash}
+  LLM_ESCALATION_ENABLED: ${LLM_ESCALATION_ENABLED:-false}
+  STT_PROVIDER: ${STT_PROVIDER:-gemini}
+  STT_MODEL: ${STT_MODEL:-gemini-2.5-flash}
+  TTS_PROVIDER: ${TTS_PROVIDER:-gemini}
+  TTS_MODEL: ${TTS_MODEL:-gemini-2.5-flash-preview-tts}
+  VOICE_MAX_BYTES: ${VOICE_MAX_BYTES:-10485760}
+  VOICE_MAX_DURATION_MS: ${VOICE_MAX_DURATION_MS:-120000}
+  VOICE_MEDIA_URL_TTL_SECONDS: ${VOICE_MEDIA_URL_TTL_SECONDS:-3600}
+  VOICE_LIVE_PROVIDER: ${VOICE_LIVE_PROVIDER:-gemini}
+  VOICE_LIVE_MODEL: ${VOICE_LIVE_MODEL:-gemini-2.5-flash-native-audio-preview-12-2025}
+  VOICE_LIVE_MAX_SESSION_SECONDS: ${VOICE_LIVE_MAX_SESSION_SECONDS:-300}
+  FERNET_KEY: ${FERNET_KEY:-}
+  SUPABASE_URL: ${SUPABASE_URL:-}
+  SUPABASE_JWKS_URL: ${SUPABASE_JWKS_URL:-}
+  DEV_JWT_SECRET: ${DEV_JWT_SECRET:-dev-only-change-me-in-production}
+  PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-http://localhost:8000}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+  OMISE_PUBLIC_KEY: ${OMISE_PUBLIC_KEY:-}
+  OMISE_SECRET_KEY: ${OMISE_SECRET_KEY:-}
+  OMISE_WEBHOOK_SECRET: ${OMISE_WEBHOOK_SECRET:-}
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
+  RATE_LIMIT_TENANT_PER_MINUTE: ${RATE_LIMIT_TENANT_PER_MINUTE:-120}
+  RATE_LIMIT_CUSTOMER_PER_MINUTE: ${RATE_LIMIT_CUSTOMER_PER_MINUTE:-20}
+  USD_TO_THB_RATE: ${USD_TO_THB_RATE:-35.0}
+
 services:
   postgres:
     build:
       context: ./infra/postgres
       dockerfile: Dockerfile
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev_password}
       POSTGRES_DB: ${POSTGRES_DB:-chatbot}
+      APP_DB_USER: ${APP_DB_USER:-app_user}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-app_dev_password}
     expose:
       - "5432"
     volumes:
@@ -19,6 +71,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     expose:
       - "6379"
     volumes:
@@ -31,6 +84,7 @@ services:
 
   minio:
     image: cgr.dev/chainguard/minio:latest
+    restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
@@ -45,41 +99,11 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    restart: unless-stopped
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"
     expose:
       - "8000"
-    environment:
-      APP_ENV: ${APP_ENV:-production}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-app_dev_password}
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://app_user:app_dev_password@postgres:5432/chatbot}
-      DATABASE_MIGRATION_URL: ${DATABASE_MIGRATION_URL:-postgresql+asyncpg://postgres:postgres_dev_password@postgres:5432/chatbot}
-      TEST_DATABASE_URL: ${TEST_DATABASE_URL:-postgresql+asyncpg://app_user:app_dev_password@postgres:5432/chatbot_test}
-      TEST_DATABASE_MIGRATION_URL: ${TEST_DATABASE_MIGRATION_URL:-postgresql+asyncpg://postgres:postgres_dev_password@postgres:5432/chatbot_test}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://minio:9000}
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin_dev_password}
-      S3_BUCKET: ${S3_BUCKET:-knowledge-base}
-      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-gemini}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-gemini-embedding-001}
-      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-1024}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      LLM_DEFAULT_MODEL: ${LLM_DEFAULT_MODEL:-gemini-3.5-flash-lite}
-      LLM_ESCALATION_MODEL: ${LLM_ESCALATION_MODEL:-gemini-3.8-flash}
-      LLM_ESCALATION_ENABLED: ${LLM_ESCALATION_ENABLED:-false}
-      FERNET_KEY: ${FERNET_KEY:-}
-      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-http://localhost:8000}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
-      OMISE_PUBLIC_KEY: ${OMISE_PUBLIC_KEY:-}
-      OMISE_SECRET_KEY: ${OMISE_SECRET_KEY:-}
-      OMISE_WEBHOOK_SECRET: ${OMISE_WEBHOOK_SECRET:-}
-      SENTRY_DSN: ${SENTRY_DSN:-}
-      RATE_LIMIT_TENANT_PER_MINUTE: ${RATE_LIMIT_TENANT_PER_MINUTE:-120}
-      RATE_LIMIT_CUSTOMER_PER_MINUTE: ${RATE_LIMIT_CUSTOMER_PER_MINUTE:-20}
+    environment: *backend-env
     healthcheck:
       test:
         [
@@ -103,37 +127,9 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+    restart: unless-stopped
     command: arq app.workers.settings.WorkerSettings
-    environment:
-      APP_ENV: ${APP_ENV:-production}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-app_dev_password}
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://app_user:app_dev_password@postgres:5432/chatbot}
-      DATABASE_MIGRATION_URL: ${DATABASE_MIGRATION_URL:-postgresql+asyncpg://postgres:postgres_dev_password@postgres:5432/chatbot}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://minio:9000}
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin_dev_password}
-      S3_BUCKET: ${S3_BUCKET:-knowledge-base}
-      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-gemini}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-gemini-embedding-001}
-      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-1024}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      LLM_DEFAULT_MODEL: ${LLM_DEFAULT_MODEL:-gemini-3.5-flash-lite}
-      LLM_ESCALATION_MODEL: ${LLM_ESCALATION_MODEL:-gemini-3.8-flash}
-      LLM_ESCALATION_ENABLED: ${LLM_ESCALATION_ENABLED:-false}
-      FERNET_KEY: ${FERNET_KEY:-}
-      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-http://localhost:8000}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
-      OMISE_PUBLIC_KEY: ${OMISE_PUBLIC_KEY:-}
-      OMISE_SECRET_KEY: ${OMISE_SECRET_KEY:-}
-      OMISE_WEBHOOK_SECRET: ${OMISE_WEBHOOK_SECRET:-}
-      SENTRY_DSN: ${SENTRY_DSN:-}
-      RATE_LIMIT_TENANT_PER_MINUTE: ${RATE_LIMIT_TENANT_PER_MINUTE:-120}
-      RATE_LIMIT_CUSTOMER_PER_MINUTE: ${RATE_LIMIT_CUSTOMER_PER_MINUTE:-20}
+    environment: *backend-env
     depends_on:
       postgres:
         condition: service_healthy
@@ -148,6 +144,7 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    restart: unless-stopped
     expose:
       - "3000"
     environment:

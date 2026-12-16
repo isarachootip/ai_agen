@@ -102,3 +102,46 @@ Promote your operator account once in production Postgres:
 UPDATE users SET is_super_admin = true WHERE email = 'founder@yourdomain.com';
 ```
 Then visit `https://app.yourdomain.com/admin` to monitor all tenants, message volume, estimated LLM cost, and Omise paid revenue.
+
+---
+
+## 8. Deploy on a Linux VPS (Ubuntu + Docker Compose + Caddy Auto-HTTPS)
+
+Recommended minimum VPS spec: **2 vCPU / 4 GB RAM / 40 GB SSD** (4 vCPU / 8 GB RAM for concurrent live voice calls).
+
+### Option A: Coolify on VPS
+1. Connect your GitHub repository in Coolify using **Docker Compose** (`docker-compose.yml`).
+2. Attach domains: `api.yourdomain.com` -> `backend:8000`, `app.yourdomain.com` -> `dashboard:3000`.
+3. Configure production environment variables (`APP_ENV=production`, `FERNET_KEY`, `GEMINI_API_KEY`, `SUPABASE_JWKS_URL`, `PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_API_URL`, `CORS_ORIGINS`, strong DB/MinIO passwords) and click **Deploy**.
+
+### Option B: Bare Ubuntu VPS with Caddy (`docker-compose.vps.yml`)
+1. Point DNS `A` records for `app.yourdomain.com` and `api.yourdomain.com` to your VPS IPv4 address, and allow TCP ports `22`, `80`, `443` in `ufw`.
+2. SSH into the VPS, install Docker + Compose plugin, and clone the repo:
+   ```bash
+   git clone https://github.com/isarachootip/aichatbot.git
+   cd aichatbot
+   cp .env.example .env
+   ```
+3. Edit `.env` with your production domains, strong passwords, `FERNET_KEY`, `GEMINI_API_KEY`, `SUPABASE_JWKS_URL`, and:
+   ```env
+   APP_ENV=production
+   APP_DOMAIN=app.yourdomain.com
+   API_DOMAIN=api.yourdomain.com
+   PUBLIC_API_BASE_URL=https://api.yourdomain.com
+   NEXT_PUBLIC_API_URL=https://api.yourdomain.com
+   CORS_ORIGINS=https://app.yourdomain.com
+   ```
+4. Launch the full stack with automatic Let's Encrypt HTTPS + WebSocket (`wss://`) routing:
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build
+   ```
+5. Verify health and live logs:
+   ```bash
+   curl -fsS https://api.yourdomain.com/health
+   docker compose -f docker-compose.yml -f docker-compose.vps.yml ps
+   ```
+6. To update after future pushes:
+   ```bash
+   git pull origin main
+   docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build
+   ```
