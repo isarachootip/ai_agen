@@ -1,7 +1,5 @@
 """Meta Graph API ChannelAdapter for Facebook Messenger and Instagram DM."""
 
-import hashlib
-import hmac
 from typing import Literal
 
 import httpx
@@ -9,11 +7,20 @@ import httpx
 from app.channels.base import (
     ChannelAPIError,
     InboundEvent,
-    MessageType,
     ReplyTokenExpiredError,
     UserProfile,
 )
+from app.channels.meta_parser import parse_meta_events, verify_meta_signature
 from app.core.logging import get_logger
+from app.services.voice_media import is_safe_meta_media_url
+
+__all__ = [
+    "META_GRAPH_BASE_URL",
+    "MetaChannelAdapter",
+    "MetaPlatform",
+    "parse_meta_events",
+    "verify_meta_signature",
+]
 
 logger = get_logger("app.channels.meta")
 
@@ -21,91 +28,8 @@ MetaPlatform = Literal["facebook", "instagram"]
 META_GRAPH_BASE_URL = "https://graph.facebook.com/v21.0"
 
 
-def verify_meta_signature(body: bytes, signature: str, secret: str) -> bool:
-    """Verify Meta X-Hub-Signature-256 (`sha256=<hex>`) in constant time."""
-    if not signature or not secret:
-        return False
-    cleaned = signature.strip()
-    if not cleaned.startswith("sha256="):
-        return False
-    provided_hex = cleaned[7:].lower()
-    expected_hex = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected_hex, provided_hex)
-
-
-def _extract_attachment_type(message_obj: dict[str, object]) -> MessageType:
-    if message_obj.get("sticker_id") is not None:
-        return "sticker"
-    attachments = message_obj.get("attachments")
-    if isinstance(attachments, list):
-        for att in attachments:
-            if not isinstance(att, dict):
-                continue
-            att_type = str(att.get("type", "")).lower()
-            if att_type == "image":
-                return "image"
-            if att_type == "sticker":
-                return "sticker"
-    return "unsupported"
-
-
-def parse_meta_events(payload: dict[str, object]) -> list[InboundEvent]:
-    """Parse Meta Messenger / Instagram DM webhook JSON into normalized InboundEvents.
-
-    Echo events (`message.is_echo == true`) are strictly skipped so the bot never loops.
-    """
-    entries = payload.get("entry")
-    if not isinstance(entries, list):
-        return []
-
-    events: list[InboundEvent] = []
-    for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        messaging_list = entry.get("messaging")
-        if not isinstance(messaging_list, list):
-            continue
-
-        for item in messaging_list:
-            if not isinstance(item, dict):
-                continue
-            sender = item.get("sender")
-            msg = item.get("message")
-            if not isinstance(sender, dict) or not isinstance(msg, dict):
-                continue
-            if bool(msg.get("is_echo", False)):
-                continue
-
-            sender_id = str(sender.get("id", "")).strip()
-            mid = str(msg.get("mid", "")).strip()
-            if not sender_id or not mid:
-                continue
-
-            ts_raw = item.get("timestamp", 0)
-            ts_ms = int(ts_raw) if isinstance(ts_raw, (int, float)) else 0
-            text_raw = msg.get("text")
-            if isinstance(text_raw, str) and text_raw.strip():
-                msg_type: MessageType = "text"
-                text_val: str | None = text_raw.strip()
-            else:
-                msg_type = _extract_attachment_type(msg)
-                text_val = None
-
-            events.append(
-                InboundEvent(
-                    event_id=mid,
-                    external_user_id=sender_id,
-                    message_type=msg_type,
-                    text=text_val,
-                    reply_token=None,
-                    timestamp_ms=ts_ms,
-                )
-            )
-    return events
-
-
 class MetaChannelAdapter:
-    """ChannelAdapter targeting Meta Graph API v21.0 (Facebook Messenger & Instagram DM)."""
+    """ChannelAdapter + AudioCapableAdapter targeting Meta Graph API v21.0."""
 
     def __init__(
         self,
@@ -159,6 +83,59 @@ class MetaChannelAdapter:
             raise ChannelAPIError(
                 f"Meta {self._platform} send failed ({resp.status_code}): {resp.text[:250]}"
             )
+
+    async def send_audio_reply(
+        self, reply_token: str, *, text: str, audio_url: str, duration_ms: int
+    ) -> None:
+        del reply_token, text, audio_url, duration_ms
+        raise ReplyTokenExpiredError("Meta Graph API uses send_audio_push directly")
+
+    async def send_audio_push(
+        self, external_user_id: str, *, text: str, audio_url: str, duration_ms: int
+    ) -> None:
+        """Send text followed by an audio attachment via Meta Graph API /me/messages."""
+        del duration_ms
+        await self.send_push(external_user_id, text)
+        audio_payload: dict[str, object] = {
+            "messaging_type": "RESPONSE",
+            "recipient": {"id": external_user_id},
+            "message": {
+                "attachment": {
+                    "type": "audio",
+                    "payload": {"url": audio_url, "is_reusable": False},
+                }
+            },
+        }
+        resp = await self._post("/me/messages", audio_payload)
+        if resp.status_code >= 400:
+            raise ChannelAPIError(
+                f"Meta {self._platform} audio send failed ({resp.status_code}): {resp.text[:250]}"
+            )
+
+    async def download_media(
+        self,
+        *,
+        media_id: str | None = None,
+        media_url: str | None = None,
+        max_bytes: int = 10 * 1024 * 1024,
+    ) -> tuple[bytes, str]:
+        """Download inbound Meta CDN audio attachment after SSRF host validation."""
+        del media_id
+        if not media_url or not is_safe_meta_media_url(media_url):
+            raise ChannelAPIError("Meta media URL is missing or failed SSRF host validation")
+        if self._client is not None:
+            resp = await self._client.get(media_url)
+        else:
+            async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
+                resp = await client.get(media_url)
+        if resp.status_code != 200:
+            raise ChannelAPIError(
+                f"Meta media download failed ({resp.status_code}): {resp.text[:200]}"
+            )
+        if len(resp.content) > max_bytes:
+            raise ChannelAPIError(f"Meta media exceeds max_bytes ({max_bytes})")
+        mime = resp.headers.get("content-type", "audio/mp4").split(";")[0].strip() or "audio/mp4"
+        return resp.content, mime
 
     async def get_profile(self, external_user_id: str) -> UserProfile:
         """Fetch customer display name from Meta Graph API (non-fatal on privacy restrictions)."""

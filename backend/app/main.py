@@ -16,6 +16,7 @@ from app.api.channels import create_channels_router
 from app.api.conversations import create_conversations_router
 from app.api.documents import create_documents_router
 from app.api.health import create_health_router
+from app.api.media import create_media_router
 from app.api.notifications import create_notifications_router
 from app.api.pdpa import create_pdpa_router
 from app.api.playground import create_playground_router
@@ -38,6 +39,7 @@ from app.services.debounce import BurstDebouncer, RedisBurstDebouncer
 from app.services.omise import HttpxOmiseClient, OmiseClient
 from app.services.omise_mock import MockOmiseClient
 from app.services.rate_limit import RateLimiter, RedisRateLimiter
+from app.voice import SpeechToTextClient, TextToSpeechClient
 
 
 def create_app(
@@ -49,6 +51,8 @@ def create_app(
     storage: ObjectStorage | None = None,
     embedder: Embedder | None = None,
     llm_client: LLMClient | None = None,
+    stt_client: SpeechToTextClient | None = None,
+    tts_client: TextToSpeechClient | None = None,
     channel_tester: ChannelTester | None = None,
     omise_client: OmiseClient | None = None,
     rate_limiter: RateLimiter | None = None,
@@ -159,6 +163,7 @@ def create_app(
             settings=cfg,
         )
     )
+    application.include_router(create_media_router(storage=object_storage, settings=cfg))
     application.include_router(
         create_widget_router(
             session_factory=session_factory,
@@ -166,6 +171,9 @@ def create_app(
             rate_limiter=limiter,
             embedder=embedder,
             llm_client=llm_client,
+            storage=object_storage,
+            stt_client=stt_client,
+            tts_client=tts_client,
         )
     )
     return application

@@ -5,7 +5,7 @@ import hmac
 import time
 from uuid import uuid4
 
-from app.channels.base import InboundEvent, ReplyTokenExpiredError, UserProfile
+from app.channels.base import ChannelAPIError, InboundEvent, ReplyTokenExpiredError, UserProfile
 
 
 def verify_widget_signature(body: bytes, signature: str, secret: str) -> bool:
@@ -20,17 +20,19 @@ def verify_widget_signature(body: bytes, signature: str, secret: str) -> bool:
 
 
 class WebWidgetChannelAdapter:
-    """ChannelAdapter for the embeddable web chat widget.
+    """ChannelAdapter + AudioCapableAdapter for the embeddable web chat widget.
 
     Outbound messages are persisted by the shared RAG/inbox services and read by the
-    browser widget via `GET /widget/{channel_id}/messages`, so `send_push` records
-    the latest bot reply in memory for synchronous widget responses and stays a safe
-    no-op when human agents reply from the dashboard inbox.
+    browser widget via `GET /widget/{channel_id}/messages`, so `send_push` and
+    `send_audio_push` record the latest bot reply in memory for synchronous widget
+    responses and stay a safe no-op when human agents reply from the dashboard inbox.
     """
 
     def __init__(self, *, visitor_name: str | None = None) -> None:
         self._visitor_name = (visitor_name or "").strip() or None
         self.last_pushed_text: str | None = None
+        self.last_pushed_audio_url: str | None = None
+        self.last_pushed_duration_ms: int | None = None
 
     def verify_signature(self, body: bytes, signature: str, secret: str) -> bool:
         return verify_widget_signature(body, signature, secret)
@@ -59,6 +61,30 @@ class WebWidgetChannelAdapter:
     async def send_push(self, external_user_id: str, text: str) -> None:
         del external_user_id
         self.last_pushed_text = text
+
+    async def send_audio_reply(
+        self, reply_token: str, *, text: str, audio_url: str, duration_ms: int
+    ) -> None:
+        del reply_token, text, audio_url, duration_ms
+        raise ReplyTokenExpiredError("Web widget delivers audio via send_audio_push")
+
+    async def send_audio_push(
+        self, external_user_id: str, *, text: str, audio_url: str, duration_ms: int
+    ) -> None:
+        del external_user_id
+        self.last_pushed_text = text
+        self.last_pushed_audio_url = audio_url
+        self.last_pushed_duration_ms = duration_ms
+
+    async def download_media(
+        self,
+        *,
+        media_id: str | None = None,
+        media_url: str | None = None,
+        max_bytes: int = 10 * 1024 * 1024,
+    ) -> tuple[bytes, str]:
+        del media_id, media_url, max_bytes
+        raise ChannelAPIError("Web widget uploads audio directly rather than remote download")
 
     async def get_profile(self, external_user_id: str) -> UserProfile:
         return UserProfile(

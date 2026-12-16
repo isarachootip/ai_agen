@@ -71,6 +71,9 @@ class MessageItemResponse(BaseModel):
     role: MessageRole
     content: str
     sources: list[dict[str, object]]
+    media_type: str | None = None
+    audio_url: str | None = None
+    media_duration_ms: int | None = None
     created_at: datetime
 
 

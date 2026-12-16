@@ -70,6 +70,8 @@ export interface BotSettings {
   handoff_notify_channel_id: string | null;
   handoff_notify_target_id: string | null;
   auto_return_hours: number;
+  voice_reply_enabled: boolean;
+  voice_name: string;
 }
 
 export interface PlaygroundSource {
@@ -106,6 +108,9 @@ export interface MessageItem {
   role: MessageRole;
   content: string;
   sources: Array<{ document_id?: string; filename?: string; page?: number }>;
+  media_type?: string | null;
+  audio_url?: string | null;
+  media_duration_ms?: number | null;
   created_at: string;
 }
 

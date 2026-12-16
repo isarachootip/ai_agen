@@ -62,6 +62,7 @@ def create_conversations_router(
                 session_factory,
                 tenant_id=auth.tenant_id,
                 conversation_id=conversation_id,
+                settings=settings,
             )
         except ConversationNotFoundError as exc:
             raise HTTPException(

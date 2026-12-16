@@ -93,6 +93,10 @@ class Message(Base):
     __tablename__ = "messages"
     __table_args__ = (
         CheckConstraint("role IN ('customer', 'bot', 'agent')", name="role_valid"),
+        CheckConstraint(
+            "media_type IS NULL OR media_type IN ('audio', 'image')",
+            name="media_type_valid",
+        ),
     )
 
     id: Mapped[UUID] = uuid_pk()
@@ -110,6 +114,9 @@ class Message(Base):
     )
     role: Mapped[str] = mapped_column(String(16), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    media_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    media_storage_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    media_duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sources: Mapped[list[dict[str, object]]] = mapped_column(
         JSONB,
         nullable=False,

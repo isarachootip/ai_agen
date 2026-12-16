@@ -5,6 +5,7 @@ import { Save } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { BotSettings } from "@/lib/types";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { VoiceSettingsCard } from "@/components/settings/voice-settings-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Textarea } from "@/components/ui/input";
@@ -164,6 +165,8 @@ function BotSettingsContent() {
           </div>
         </CardContent>
       </Card>
+
+      <VoiceSettingsCard form={form} onChange={setForm} />
 
       {message ? (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">

@@ -32,6 +32,7 @@ class LineHandleOutcome:
     conversation_id: UUID | None = None
     delivery_method: str | None = None
     handoff: bool = False
+    transcript: str | None = None
 
 
 async def handle_non_text_event(

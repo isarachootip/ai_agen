@@ -157,3 +157,12 @@ npm run test:e2e
    <script src="https://api.yourdomain.com/widget/<channel_id>/embed.js" async></script>
    ```
 3. Customer chats run through the exact same RAG, quota, and handoff pipeline, and human agent replies from `/inbox` appear automatically inside the visitor's chat bubble.
+
+## Voicebot Phase 1 — Voice Note Support (LINE, Meta, Web Widget)
+
+- **Pluggable STT & TTS**: Configured via `STT_PROVIDER` / `TTS_PROVIDER` (`gemini` default using `GEMINI_API_KEY`, `openai`, or `mock` for offline tests), `STT_MODEL`, and `TTS_MODEL`.
+- **Supported Channels**:
+  - **LINE OA**: Downloads inbound audio from `api-data.line.me`, transcribes via STT, runs Handoff + RAG, and replies with text (+ audio message when `voice_reply_enabled=true` in `/settings/bot`).
+  - **Facebook Messenger & Instagram DM**: Downloads inbound audio from allowlisted Meta CDN hosts (SSRF-guarded), transcribes, and replies with text (+ optional audio attachment).
+  - **Web Chat Widget**: Includes a microphone button (`MediaRecorder`) uploading to `POST /widget/{channel_id}/voice` and inline `<audio controls>` playback in chat bubbles and Dashboard `/inbox`.
+- **Signed Audio Streaming**: Outbound/inbound voice clips are stored under `voice/{tenant_id}/{conversation_id}/...` in S3/MinIO and streamed via time-limited HMAC-signed tokens at `GET /media/voice/{token}` (with automatic text-only fallback if TTS or channel audio delivery fails).

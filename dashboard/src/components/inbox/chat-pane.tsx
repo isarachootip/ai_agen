@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Bot, Send, UserRound } from "lucide-react";
+import { Bot, Mic, Send, UserRound } from "lucide-react";
 import type { ConversationMessagesResponse } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -74,10 +74,31 @@ export function ChatPane({ thread, sending, onSendReply, onToggleMode }: ChatPan
                       : "max-w-[75%] rounded-2xl bg-teal-700 px-4 py-2.5 text-sm text-white"
                 }
               >
-                <div className="mb-1 text-[10px] opacity-75">
-                  {msg.role === "customer" ? "ลูกค้า" : msg.role === "agent" ? "แอดมิน" : "AI บอท"}
+                <div className="mb-1 flex items-center gap-1.5 text-[10px] opacity-75">
+                  <span>
+                    {msg.role === "customer" ? "ลูกค้า" : msg.role === "agent" ? "แอดมิน" : "AI บอท"}
+                  </span>
+                  {msg.media_type === "audio" ? (
+                    <span className="inline-flex items-center gap-0.5 rounded bg-black/10 px-1.5 py-0.5">
+                      <Mic className="h-2.5 w-2.5" />
+                      <span>
+                        ข้อความเสียง
+                        {msg.media_duration_ms
+                          ? ` (${Math.max(1, Math.round(msg.media_duration_ms / 1000))} วิ)`
+                          : ""}
+                      </span>
+                    </span>
+                  ) : null}
                 </div>
                 <p className="whitespace-pre-wrap">{msg.content}</p>
+                {msg.audio_url ? (
+                  <audio
+                    controls
+                    preload="none"
+                    src={msg.audio_url}
+                    className="mt-2 h-8 w-56 max-w-full"
+                  />
+                ) : null}
               </div>
             </div>
           );

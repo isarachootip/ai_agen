@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.config import Settings
 from app.core.tenant_context import tenant_scoped_session
 from app.models.messaging import Channel, Conversation, Message
 from app.schemas.conversations import (
@@ -15,6 +16,7 @@ from app.schemas.conversations import (
     MessageRole,
 )
 from app.services.conversations import ConversationNotFoundError
+from app.services.voice_media import build_public_voice_url
 
 
 async def list_conversations(
@@ -87,6 +89,7 @@ async def get_conversation_messages(
     tenant_id: UUID,
     conversation_id: UUID,
     limit: int = 100,
+    settings: Settings | None = None,
 ) -> ConversationMessagesResponse:
     """Return ordered message history for a single tenant conversation under RLS."""
     async with tenant_scoped_session(session_factory, tenant_id) as session:
@@ -117,12 +120,20 @@ async def get_conversation_messages(
         items: list[MessageItemResponse] = []
         for m in msgs:
             role_val: MessageRole = m.role  # type: ignore[assignment]
+            audio_url = (
+                build_public_voice_url(m.media_storage_key, settings=settings)
+                if (m.media_type == "audio" and m.media_storage_key and settings is not None)
+                else None
+            )
             items.append(
                 MessageItemResponse(
                     id=m.id,
                     role=role_val,
                     content=m.content,
                     sources=list(m.sources or []),
+                    media_type=m.media_type,
+                    audio_url=audio_url,
+                    media_duration_ms=m.media_duration_ms,
                     created_at=m.created_at,
                 )
             )

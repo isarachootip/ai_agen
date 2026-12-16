@@ -12,6 +12,7 @@ class WidgetConfigResponse(BaseModel):
     shop_name: str
     greeting: str
     accent_color: str
+    voice_enabled: bool = True
 
 
 class WidgetSendRequest(BaseModel):
@@ -29,6 +30,9 @@ class WidgetSendResponse(BaseModel):
     action: str
     reply: str | None
     handoff: bool
+    transcript: str | None = None
+    audio_url: str | None = None
+    audio_duration_ms: int | None = None
 
 
 class WidgetMessageItem(BaseModel):
@@ -37,6 +41,9 @@ class WidgetMessageItem(BaseModel):
     id: UUID
     role: str
     content: str
+    media_type: str | None = None
+    audio_url: str | None = None
+    media_duration_ms: int | None = None
 
 
 class WidgetMessagesResponse(BaseModel):

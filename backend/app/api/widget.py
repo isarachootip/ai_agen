@@ -3,18 +3,23 @@
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Header, HTTPException, Query, Response, status
+from fastapi import APIRouter, File, Form, Header, Query, Response, UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.widget_script import render_widget_embed_js
+from app.api.widget_voice import (
+    enforce_widget_origin,
+    load_widget_meta,
+    process_widget_voice_upload,
+    resolve_voice_clients,
+)
 from app.channels.base import InboundEvent
 from app.channels.web import WebWidgetChannelAdapter
 from app.core.config import Settings
-from app.core.crypto import decrypt_credentials
-from app.core.tenant_context import resolve_channel_tenant, tenant_scoped_session
-from app.models.messaging import Channel, Conversation, Message
-from app.models.tenant import BotSetting, Tenant
+from app.core.storage import ObjectStorage
+from app.core.tenant_context import tenant_scoped_session
+from app.models.messaging import Conversation, Message
 from app.rag.embeddings import Embedder, create_embedder
 from app.rag.llm import LLMClient, create_llm_client
 from app.schemas.widget import (
@@ -26,19 +31,9 @@ from app.schemas.widget import (
 )
 from app.services.debounce import InMemoryBurstDebouncer
 from app.services.rate_limit import RateLimiter
+from app.services.voice_media import build_public_voice_url
+from app.voice import SpeechToTextClient, TextToSpeechClient
 from app.workers.line_inbound import handle_line_event
-
-
-def _enforce_origin(origin: str | None, allowed_csv: str) -> None:
-    allowed = [o.strip().rstrip("/").lower() for o in allowed_csv.split(",") if o.strip()]
-    if not allowed:
-        return
-    req_origin = (origin or "").strip().rstrip("/").lower()
-    if req_origin not in allowed:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Origin is not allowed for this web chat widget",
-        )
 
 
 def create_widget_router(
@@ -48,11 +43,16 @@ def create_widget_router(
     rate_limiter: RateLimiter,
     embedder: Embedder | None = None,
     llm_client: LLMClient | None = None,
+    storage: ObjectStorage | None = None,
+    stt_client: SpeechToTextClient | None = None,
+    tts_client: TextToSpeechClient | None = None,
 ) -> APIRouter:
     """Build public embeddable web chat widget endpoints backed by FORCE RLS."""
     router = APIRouter(prefix="/widget", tags=["widget"])
     resolved_emb: Embedder | None = embedder
     resolved_llm: LLMClient | None = llm_client
+    resolved_stt: SpeechToTextClient | None = stt_client
+    resolved_tts: TextToSpeechClient | None = tts_client
 
     def _get_rag() -> tuple[Embedder, LLMClient]:
         nonlocal resolved_emb, resolved_llm
@@ -62,57 +62,29 @@ def create_widget_router(
             resolved_llm = create_llm_client(settings)
         return resolved_emb, resolved_llm
 
-    async def _load_widget_meta(channel_id: UUID) -> tuple[UUID, str, str, str, str]:
-        async with session_factory() as lookup, lookup.begin():
-            tenant_id = await resolve_channel_tenant(lookup, channel_id)
-        if tenant_id is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Widget not found")
-        async with tenant_scoped_session(session_factory, tenant_id) as session:
-            ch = (
-                await session.execute(
-                    select(Channel).where(
-                        Channel.id == channel_id,
-                        Channel.tenant_id == tenant_id,
-                        Channel.type == "web",
-                        Channel.active.is_(True),
-                    )
-                )
-            ).scalar_one_or_none()
-            if ch is None:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND, detail="Widget not found"
-                )
-            creds = decrypt_credentials(ch.credentials_encrypted, fernet_key=settings.fernet_key)
-            bot = (
-                await session.execute(select(BotSetting).where(BotSetting.tenant_id == tenant_id))
-            ).scalar_one_or_none()
-            tenant = (
-                await session.execute(select(Tenant).where(Tenant.id == tenant_id))
-            ).scalar_one()
-            shop_name = bot.shop_name if bot else tenant.name
-            greeting = bot.greeting if bot else "สวัสดีค่ะ มีอะไรให้ช่วยดูแลสอบถามได้เลยนะคะ"
-            return (
-                tenant_id,
-                shop_name,
-                greeting,
-                creds.get("accent_color", "#0f766e"),
-                creds.get("allowed_origins", ""),
-            )
+    def _get_voice() -> tuple[SpeechToTextClient | None, TextToSpeechClient | None]:
+        nonlocal resolved_stt, resolved_tts
+        resolved_stt, resolved_tts = resolve_voice_clients(settings, resolved_stt, resolved_tts)
+        return resolved_stt, resolved_tts
 
     @router.get("/{channel_id}/config", response_model=WidgetConfigResponse)
     async def get_widget_config(
         channel_id: UUID,
         origin: str | None = Header(default=None, alias="Origin"),
     ) -> WidgetConfigResponse:
-        _, shop_name, greeting, accent, allowed_csv = await _load_widget_meta(channel_id)
-        _enforce_origin(origin, allowed_csv)
+        _, shop_name, greeting, accent, allowed_csv = await load_widget_meta(
+            session_factory, channel_id=channel_id, settings=settings
+        )
+        enforce_widget_origin(origin, allowed_csv)
         return WidgetConfigResponse(
             channel_id=channel_id, shop_name=shop_name, greeting=greeting, accent_color=accent
         )
 
     @router.get("/{channel_id}/embed.js")
     async def get_widget_embed_js(channel_id: UUID) -> Response:
-        _, shop_name, greeting, accent, _ = await _load_widget_meta(channel_id)
+        _, shop_name, greeting, accent, _ = await load_widget_meta(
+            session_factory, channel_id=channel_id, settings=settings
+        )
         js = render_widget_embed_js(
             api_base_url=settings.public_api_base_url,
             channel_id=channel_id,
@@ -128,8 +100,10 @@ def create_widget_router(
         body: WidgetSendRequest,
         origin: str | None = Header(default=None, alias="Origin"),
     ) -> WidgetSendResponse:
-        tenant_id, _, _, _, allowed_csv = await _load_widget_meta(channel_id)
-        _enforce_origin(origin, allowed_csv)
+        tenant_id, _, _, _, allowed_csv = await load_widget_meta(
+            session_factory, channel_id=channel_id, settings=settings
+        )
+        enforce_widget_origin(origin, allowed_csv)
         emb, llm = _get_rag()
         adapter = WebWidgetChannelAdapter(visitor_name=body.customer_name)
         event = InboundEvent(
@@ -152,14 +126,38 @@ def create_widget_router(
             handoff=outcome.handoff,
         )
 
+    @router.post("/{channel_id}/voice", response_model=WidgetSendResponse)
+    async def send_widget_voice(
+        channel_id: UUID,
+        visitor_id: Annotated[str, Form()],
+        file: Annotated[UploadFile, File()],
+        customer_name: Annotated[str | None, Form()] = None,
+        duration_ms: Annotated[int | None, Form()] = None,
+        origin: str | None = Header(default=None, alias="Origin"),
+    ) -> WidgetSendResponse:
+        tenant_id, _, _, _, allowed_csv = await load_widget_meta(
+            session_factory, channel_id=channel_id, settings=settings
+        )
+        enforce_widget_origin(origin, allowed_csv)
+        emb, llm = _get_rag()
+        stt, tts = _get_voice()
+        return await process_widget_voice_upload(
+            session_factory=session_factory, embedder=emb, llm_client=llm, settings=settings,
+            rate_limiter=rate_limiter, storage=storage, stt_client=stt, tts_client=tts,
+            tenant_id=tenant_id, channel_id=channel_id, visitor_id=visitor_id,
+            customer_name=customer_name, duration_ms=duration_ms, file=file,
+        )
+
     @router.get("/{channel_id}/messages", response_model=WidgetMessagesResponse)
     async def list_widget_messages(
         channel_id: UUID,
         visitor_id: Annotated[str, Query(min_length=3, max_length=128)],
         origin: str | None = Header(default=None, alias="Origin"),
     ) -> WidgetMessagesResponse:
-        tenant_id, _, _, _, allowed_csv = await _load_widget_meta(channel_id)
-        _enforce_origin(origin, allowed_csv)
+        tenant_id, _, _, _, allowed_csv = await load_widget_meta(
+            session_factory, channel_id=channel_id, settings=settings
+        )
+        enforce_widget_origin(origin, allowed_csv)
         async with tenant_scoped_session(session_factory, tenant_id) as session:
             conv = (
                 await session.execute(
@@ -180,10 +178,21 @@ def create_widget_router(
                     .limit(100)
                 )
             ).scalars().all()
-            return WidgetMessagesResponse(
-                conversation_id=conv.id,
-                mode=conv.mode,
-                items=[WidgetMessageItem(id=m.id, role=m.role, content=m.content) for m in msgs],
-            )
+            items = [
+                WidgetMessageItem(
+                    id=m.id,
+                    role=m.role,
+                    content=m.content,
+                    media_type=m.media_type,
+                    audio_url=(
+                        build_public_voice_url(m.media_storage_key, settings=settings)
+                        if (m.media_type == "audio" and m.media_storage_key)
+                        else None
+                    ),
+                    media_duration_ms=m.media_duration_ms,
+                )
+                for m in msgs
+            ]
+            return WidgetMessagesResponse(conversation_id=conv.id, mode=conv.mode, items=items)
 
     return router

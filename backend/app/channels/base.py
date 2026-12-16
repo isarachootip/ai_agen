@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal, Protocol, runtime_checkable
 
-MessageType = Literal["text", "image", "sticker", "unsupported"]
+MessageType = Literal["text", "audio", "image", "sticker", "unsupported"]
 
 
 class ChannelAPIError(RuntimeError):
@@ -24,6 +24,10 @@ class InboundEvent:
     text: str | None
     reply_token: str | None
     timestamp_ms: int
+    media_id: str | None = None
+    media_url: str | None = None
+    media_mime_type: str | None = None
+    media_duration_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -60,4 +64,41 @@ class ChannelAdapter(Protocol):
 
     async def show_loading(self, external_user_id: str, seconds: int = 20) -> None:
         """Display a native chat loading indicator while generating a reply (best-effort)."""
+        ...
+
+
+@runtime_checkable
+class AudioCapableAdapter(Protocol):
+    """Optional audio extension implemented by adapters that support Voice Notes."""
+
+    async def download_media(
+        self,
+        *,
+        media_id: str | None = None,
+        media_url: str | None = None,
+        max_bytes: int = 10 * 1024 * 1024,
+    ) -> tuple[bytes, str]:
+        """Download inbound voice note bytes and return `(bytes, content_type)`."""
+        ...
+
+    async def send_audio_reply(
+        self,
+        reply_token: str,
+        *,
+        text: str,
+        audio_url: str,
+        duration_ms: int,
+    ) -> None:
+        """Send text + audio reply via ephemeral reply token."""
+        ...
+
+    async def send_audio_push(
+        self,
+        external_user_id: str,
+        *,
+        text: str,
+        audio_url: str,
+        duration_ms: int,
+    ) -> None:
+        """Send text + audio push message directly to the customer."""
         ...

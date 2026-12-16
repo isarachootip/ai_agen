@@ -1,4 +1,4 @@
-"""ARQ worker pipeline processing inbound LINE Messaging API events."""
+"""ARQ worker pipeline processing inbound channel events (LINE, Meta, Web, Voice Notes)."""
 
 from uuid import UUID
 
@@ -8,6 +8,7 @@ from app.channels.base import ChannelAdapter, InboundEvent
 from app.channels.factory import ChannelAdapterFactory, DatabaseChannelAdapterFactory
 from app.core.config import Settings
 from app.core.logging import get_logger
+from app.core.storage import ObjectStorage
 from app.core.tenant_context import tenant_scoped_session
 from app.rag.embeddings import Embedder
 from app.rag.generate import answer
@@ -16,6 +17,8 @@ from app.services.debounce import BurstDebouncer, collect_unreplied_customer_tex
 from app.services.handoff import evaluate_pre_llm_handoff, execute_handoff
 from app.services.quota import check_tenant_eligibility, handle_ineligible_tenant
 from app.services.rate_limit import RateLimiter
+from app.voice.stt import SpeechToTextClient
+from app.voice.tts import TextToSpeechClient
 from app.workers.line_helpers import (
     load_handoff_keywords,
     parse_event_dict,
@@ -26,6 +29,7 @@ from app.workers.line_helpers import (
     upsert_conversation_and_save_customer_msg,
 )
 from app.workers.line_media import LineHandleOutcome, handle_non_text_event
+from app.workers.voice_inbound import handle_voice_event
 
 logger = get_logger("app.workers.line_inbound")
 
@@ -37,19 +41,16 @@ async def handle_line_event(
     debouncer: BurstDebouncer,
     settings: Settings,
     *,
-    tenant_id: UUID,
-    channel_id: UUID,
-    event: InboundEvent,
+    tenant_id: UUID, channel_id: UUID, event: InboundEvent,
     adapter: ChannelAdapter | None = None,
     notify_adapter_factory: ChannelAdapterFactory | None = None,
-    rate_limiter: RateLimiter | None = None,
+    rate_limiter: RateLimiter | None = None, storage: ObjectStorage | None = None,
+    stt_client: SpeechToTextClient | None = None, tts_client: TextToSpeechClient | None = None,
+    audio_bytes: bytes | None = None, audio_mime_type: str | None = None,
 ) -> LineHandleOutcome:
-    """Process one inbound LINE event end-to-end under PostgreSQL FORCE RLS."""
+    """Process one inbound channel event end-to-end under PostgreSQL FORCE RLS."""
     resolved_adapter = adapter or await resolve_line_adapter(
-        session_factory,
-        tenant_id=tenant_id,
-        channel_id=channel_id,
-        fernet_key=settings.fernet_key,
+        session_factory, tenant_id=tenant_id, channel_id=channel_id, fernet_key=settings.fernet_key
     )
     if resolved_adapter is None:
         return LineHandleOutcome(action="channel_missing")
@@ -58,7 +59,6 @@ async def handle_line_event(
         session_factory, fernet_key=settings.fernet_key
     )
 
-    # 1. Always upsert conversation and persist customer message first
     async with tenant_scoped_session(session_factory, tenant_id) as session:
         conv, needs_profile = await upsert_conversation_and_save_customer_msg(
             session, tenant_id=tenant_id, channel_id=channel_id, event=event
@@ -71,7 +71,6 @@ async def handle_line_event(
             tenant_id=tenant_id, conversation_id=conv_id, external_user_id=event.external_user_id,
         )
 
-    # 2. Stay silent in human mode, rate-limited customer flood, or superseded burst message
     if conv_mode == "human":
         return LineHandleOutcome(action="silent_human_mode", conversation_id=conv_id)
 
@@ -90,7 +89,6 @@ async def handle_line_event(
     ):
         return LineHandleOutcome(action="debounced_skip", conversation_id=conv_id)
 
-    # 3. Enforce tenant trial/subscription status and monthly quota BEFORE calling LLM
     async with tenant_scoped_session(session_factory, tenant_id) as session:
         eligibility = await check_tenant_eligibility(session, tenant_id=tenant_id)
         if not eligibility.allowed:
@@ -114,7 +112,15 @@ async def handle_line_event(
             await load_handoff_keywords(session, tenant_id=tenant_id) if is_text else []
         )
 
-    # 4. Handle images (handoff) and stickers/unsupported media (polite fallback)
+    if event.message_type == "audio":
+        return await handle_voice_event(
+            session_factory, embedder, llm_client, settings,
+            tenant_id=tenant_id, conversation_id=conv_id, event=event,
+            adapter=resolved_adapter, alert_factory=alert_factory,
+            storage=storage, stt_client=stt_client, tts_client=tts_client,
+            audio_bytes=audio_bytes, audio_mime_type=audio_mime_type,
+        )
+
     if event.message_type != "text":
         return await handle_non_text_event(
             session_factory, resolved_adapter,
@@ -122,7 +128,6 @@ async def handle_line_event(
             deliver_fn=send_line_with_fallback, adapter_factory=alert_factory,
         )
 
-    # 5. Pre-LLM handoff triggers (keyword match or Thai strong frustration)
     pre_handoff = evaluate_pre_llm_handoff(combined_question, handoff_keywords)
     if pre_handoff is not None:
         handoff_res = await execute_handoff(
@@ -139,7 +144,6 @@ async def handle_line_event(
             conversation_id=conv_id, delivery_method=delivery, handoff=True,
         )
 
-    # 6. Text flow: loading -> RAG -> save message + usage -> handoff if flagged -> reply
     await resolved_adapter.show_loading(event.external_user_id, seconds=20)
     rag_result = await answer(
         session_factory, embedder, llm_client, settings,
@@ -157,9 +161,8 @@ async def handle_line_event(
         )
     delivery = await send_line_with_fallback(resolved_adapter, event=event, text=rag_result.text)
     logger.info(
-        "line_event_processed",
-        tenant_id=str(tenant_id), conversation_id=str(conv_id),
-        delivery=delivery, handoff=rag_result.handoff,
+        "line_event_processed", tenant_id=str(tenant_id),
+        conversation_id=str(conv_id), delivery=delivery, handoff=rag_result.handoff,
     )
     return LineHandleOutcome(
         action="handoff_rag" if rag_result.handoff else "replied",
@@ -168,32 +171,32 @@ async def handle_line_event(
 
 
 async def process_line_event_job(
-    ctx: dict[str, object],
-    tenant_id_str: str,
-    channel_id_str: str,
-    raw_event: dict[str, object],
+    ctx: dict[str, object], tenant_id_str: str, channel_id_str: str, raw_event: dict[str, object],
 ) -> dict[str, object]:
-    """ARQ task entrypoint for processing inbound LINE webhook events."""
+    """ARQ task entrypoint for processing inbound LINE/Meta webhook events."""
     settings, session_factory = ctx["settings"], ctx["session_factory"]
     embedder, llm_client, debouncer = ctx["embedder"], ctx["llm_client"], ctx["debouncer"]
-    if (
-        not isinstance(settings, Settings)
-        or not isinstance(embedder, Embedder)
-        or not isinstance(llm_client, LLMClient)
-        or not isinstance(debouncer, BurstDebouncer)
+    if not (
+        isinstance(settings, Settings) and isinstance(embedder, Embedder)
+        and isinstance(llm_client, LLMClient) and isinstance(debouncer, BurstDebouncer)
     ):
         raise RuntimeError("ARQ worker context missing RAG/LINE dependencies")
 
     rate_limiter = ctx.get("rate_limiter")
+    storage, stt, tts = ctx.get("storage"), ctx.get("stt_client"), ctx.get("tts_client")
     outcome = await handle_line_event(
         session_factory,  # type: ignore[arg-type]
         embedder, llm_client, debouncer, settings,
         tenant_id=UUID(tenant_id_str), channel_id=UUID(channel_id_str),
         event=parse_event_dict(raw_event),
         rate_limiter=rate_limiter if isinstance(rate_limiter, RateLimiter) else None,
+        storage=storage if isinstance(storage, ObjectStorage) else None,
+        stt_client=stt if isinstance(stt, SpeechToTextClient) else None,
+        tts_client=tts if isinstance(tts, TextToSpeechClient) else None,
     )
-    conv_str = str(outcome.conversation_id) if outcome.conversation_id else None
     return {
-        "action": outcome.action, "conversation_id": conv_str,
-        "delivery_method": outcome.delivery_method, "handoff": outcome.handoff,
+        "action": outcome.action,
+        "conversation_id": str(outcome.conversation_id) if outcome.conversation_id else None,
+        "delivery_method": outcome.delivery_method,
+        "handoff": outcome.handoff,
     }

@@ -56,6 +56,15 @@ class Settings(BaseSettings):
     llm_escalation_model: str = "gemini-3.8-flash"
     llm_escalation_enabled: bool = False
 
+    # Voice Note (Pluggable STT / TTS: gemini, openai, mock)
+    stt_provider: Literal["gemini", "openai", "mock"] = "gemini"
+    stt_model: str = "gemini-2.5-flash"
+    tts_provider: Literal["gemini", "openai", "mock"] = "gemini"
+    tts_model: str = "gemini-2.5-flash-preview-tts"
+    voice_max_bytes: int = Field(default=10 * 1024 * 1024, ge=1024)
+    voice_max_duration_ms: int = Field(default=120_000, ge=1000)
+    voice_media_url_ttl_seconds: int = Field(default=3600, ge=60)
+
     # Security & Auth
     fernet_key: str = ""
     supabase_url: str = ""

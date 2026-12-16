@@ -103,6 +103,16 @@ class BotSetting(Base):
         String(255),
         nullable=True,
     )
+    voice_reply_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+    voice_name: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="Kore",
+    )
 
 
 class Subscription(Base):

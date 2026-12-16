@@ -18,6 +18,8 @@ class BotSettingsResponse(BaseModel):
     handoff_notify_channel_id: UUID | None
     handoff_notify_target_id: str | None
     auto_return_hours: int
+    voice_reply_enabled: bool = False
+    voice_name: str = "Kore"
 
 
 class UpdateBotSettingsRequest(BaseModel):
@@ -33,3 +35,5 @@ class UpdateBotSettingsRequest(BaseModel):
     handoff_notify_channel_id: UUID | None = None
     handoff_notify_target_id: str | None = Field(default=None, max_length=255)
     auto_return_hours: int = Field(default=24, ge=0, le=720)
+    voice_reply_enabled: bool = False
+    voice_name: str = Field(default="Kore", min_length=1, max_length=64)

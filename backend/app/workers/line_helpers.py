@@ -21,9 +21,11 @@ logger = get_logger("app.workers.line_inbound")
 
 
 def customer_message_content(event: InboundEvent) -> str:
-    """Convert an inbound LINE event into stored message content."""
+    """Convert an inbound channel event into stored message content."""
     if event.message_type == "text":
         return (event.text or "").strip()
+    if event.message_type == "audio":
+        return (event.text or "").strip() or "[ข้อความเสียง]"
     if event.message_type == "image":
         return "[รูปภาพ / สลิปโอนเงิน]"
     if event.message_type == "sticker":
@@ -34,12 +36,13 @@ def customer_message_content(event: InboundEvent) -> str:
 def parse_event_dict(raw: dict[str, object]) -> InboundEvent:
     """Reconstruct a typed InboundEvent from serialized ARQ job payload."""
     raw_type = str(raw.get("message_type", "unsupported"))
-    msg_type = (
-        raw_type if raw_type in {"text", "image", "sticker", "unsupported"} else "unsupported"
-    )
-    text_raw = raw.get("text")
-    rt_raw = raw.get("reply_token")
-    ts_raw = raw.get("timestamp_ms", 0)
+    valid_types = {"text", "audio", "image", "sticker", "unsupported"}
+    msg_type = raw_type if raw_type in valid_types else "unsupported"
+    text_raw, rt_raw = raw.get("text"), raw.get("reply_token")
+    ts_raw, dur_raw = raw.get("timestamp_ms", 0), raw.get("media_duration_ms")
+    mid_raw = raw.get("media_id")
+    murl_raw = raw.get("media_url")
+    mmime_raw = raw.get("media_mime_type")
     return InboundEvent(
         event_id=str(raw["event_id"]),
         external_user_id=str(raw["external_user_id"]),
@@ -47,6 +50,10 @@ def parse_event_dict(raw: dict[str, object]) -> InboundEvent:
         text=str(text_raw) if isinstance(text_raw, str) else None,
         reply_token=str(rt_raw) if isinstance(rt_raw, str) else None,
         timestamp_ms=int(ts_raw) if isinstance(ts_raw, (int, float)) else 0,
+        media_id=str(mid_raw) if isinstance(mid_raw, str) else None,
+        media_url=str(murl_raw) if isinstance(murl_raw, str) else None,
+        media_mime_type=str(mmime_raw) if isinstance(mmime_raw, str) else None,
+        media_duration_ms=int(dur_raw) if isinstance(dur_raw, (int, float)) else None,
     )
 
 
@@ -59,10 +66,7 @@ async def resolve_line_adapter(
 ) -> ChannelAdapter | None:
     """Load an active LINE channel under RLS and decrypt its access token."""
     return await resolve_channel_adapter(
-        session_factory,
-        tenant_id=tenant_id,
-        channel_id=channel_id,
-        fernet_key=fernet_key,
+        session_factory, tenant_id=tenant_id, channel_id=channel_id, fernet_key=fernet_key
     )
 
 
@@ -75,9 +79,8 @@ async def load_handoff_keywords(
     row = (
         await session.execute(select(BotSetting).where(BotSetting.tenant_id == tenant_id))
     ).scalar_one_or_none()
-    if row is None or not row.handoff_keywords:
-        return ["แอดมิน", "คุยกับคน", "ติดต่อเจ้าหน้าที่"]
-    return list(row.handoff_keywords)
+    default_kw = ["แอดมิน", "คุยกับคน", "ติดต่อเจ้าหน้าที่"]
+    return list(row.handoff_keywords) if (row and row.handoff_keywords) else default_kw
 
 
 async def upsert_conversation_and_save_customer_msg(
@@ -98,25 +101,24 @@ async def upsert_conversation_and_save_customer_msg(
     conv = (await session.execute(stmt)).scalar_one_or_none()
     if conv is None:
         conv = Conversation(
-            tenant_id=tenant_id,
-            channel_id=channel_id,
-            external_user_id=event.external_user_id,
-            mode="bot",
-            last_message_at=ts,
+            tenant_id=tenant_id, channel_id=channel_id,
+            external_user_id=event.external_user_id, mode="bot", last_message_at=ts,
         )
         session.add(conv)
         await session.flush()
     else:
         conv.last_message_at = ts
 
+    is_audio = event.message_type == "audio"
     session.add(
         Message(
-            tenant_id=tenant_id,
-            conversation_id=conv.id,
-            role="customer",
+            tenant_id=tenant_id, conversation_id=conv.id, role="customer",
             content=customer_message_content(event),
+            media_type="audio" if is_audio else None,
+            media_duration_ms=event.media_duration_ms if is_audio else None,
         )
     )
+    await session.flush()
     return conv, conv.customer_name is None
 
 
@@ -126,18 +128,19 @@ async def save_bot_reply_and_usage(
     tenant_id: UUID,
     conversation_id: UUID,
     rag_result: AnswerResult,
+    media_type: str | None = None,
+    media_storage_key: str | None = None,
+    media_duration_ms: int | None = None,
 ) -> None:
     """Persist bot reply message and increment monthly LLM token/message rollup."""
     async with tenant_scoped_session(session_factory, tenant_id) as session:
         session.add(
             Message(
-                tenant_id=tenant_id,
-                conversation_id=conversation_id,
-                role="bot",
-                content=rag_result.text,
+                tenant_id=tenant_id, conversation_id=conversation_id, role="bot",
+                content=rag_result.text, media_type=media_type,
+                media_storage_key=media_storage_key, media_duration_ms=media_duration_ms,
                 sources=[src.to_json_dict() for src in rag_result.sources],
-                model=rag_result.tokens.model,
-                input_tokens=rag_result.tokens.input_tokens,
+                model=rag_result.tokens.model, input_tokens=rag_result.tokens.input_tokens,
                 output_tokens=rag_result.tokens.output_tokens,
             )
         )

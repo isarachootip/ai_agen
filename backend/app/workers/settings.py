@@ -20,6 +20,7 @@ from app.services.debounce import RedisBurstDebouncer
 from app.services.omise import HttpxOmiseClient, OmiseClient
 from app.services.omise_mock import MockOmiseClient
 from app.services.rate_limit import RedisRateLimiter
+from app.voice import MockSTTClient, MockTTSClient, create_stt_client, create_tts_client
 from app.workers.auto_return import auto_return_inactive_conversations_job
 from app.workers.billing_cron import daily_billing_sweep_job
 from app.workers.ingest import ingest_document_job
@@ -54,6 +55,14 @@ async def on_startup(ctx: dict[str, object]) -> None:
     ctx["storage"] = S3ObjectStorage.from_settings(settings)
     ctx["embedder"] = create_embedder(settings)
     ctx["llm_client"] = create_llm_client(settings)
+    try:
+        ctx["stt_client"] = create_stt_client(settings)
+    except ValueError:
+        ctx["stt_client"] = MockSTTClient() if settings.app_env in {"development", "test"} else None
+    try:
+        ctx["tts_client"] = create_tts_client(settings)
+    except ValueError:
+        ctx["tts_client"] = MockTTSClient() if settings.app_env in {"development", "test"} else None
     ctx["debouncer"] = RedisBurstDebouncer(redis_client)
     ctx["rate_limiter"] = RedisRateLimiter(redis_client)
     ctx["omise_client"] = omise_client
