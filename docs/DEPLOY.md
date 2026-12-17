@@ -118,8 +118,8 @@ Recommended minimum VPS spec: **2 vCPU / 4 GB RAM / 40 GB SSD** (4 vCPU / 8 GB R
 1. Point DNS `A` records for `app.yourdomain.com` and `api.yourdomain.com` to your VPS IPv4 address, and allow TCP ports `22`, `80`, `443` in `ufw`.
 2. SSH into the VPS, install Docker + Compose plugin, and clone the repo:
    ```bash
-   git clone https://github.com/isarachootip/aichatbot.git
-   cd aichatbot
+   git clone https://github.com/isarachootip/ai_agen.git
+   cd ai_agen
    cp .env.example .env
    ```
 3. Edit `.env` with your production domains, strong passwords, `FERNET_KEY`, `GEMINI_API_KEY`, `SUPABASE_JWKS_URL`, and:
