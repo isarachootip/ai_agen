@@ -20,10 +20,13 @@ EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 
 FROM base AS production
-RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser \
+ENV HOME=/app \
+    PYTHAINLP_DATA=/app/.pythainlp-data
+RUN addgroup --system appgroup && adduser --system --home /app --ingroup appgroup appuser \
     && pip install --upgrade pip \
     && pip install . \
-    && rm -rf /root/.cache
+    && rm -rf /root/.cache \
+    && mkdir -p /app/.pythainlp-data
 COPY alembic.ini ./
 COPY alembic ./alembic
 RUN chown -R appuser:appgroup /app
