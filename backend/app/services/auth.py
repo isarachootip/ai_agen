@@ -1,22 +1,35 @@
-"""Tenant self-serve signup, dev login, and authenticated profile summary service."""
+"""Tenant self-serve signup, password login, and local dev login service."""
 
-import math
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
-from app.core.plans import get_plan_config
-from app.core.security import AuthContext, UserRole, create_dev_access_token
-from app.core.tenant_context import resolve_user_by_email, tenant_scoped_session
-from app.models.operations import Notification
-from app.models.tenant import BotSetting, Subscription, Tenant, UsageMonthly, User
-from app.schemas.auth import AuthTokenResponse, MeResponse
-from app.services.quota import current_usage_month
+from app.core.passwords import hash_password, verify_password
+from app.core.security import UserRole, create_access_token, create_dev_access_token
+from app.core.tenant_context import (
+    resolve_user_by_email,
+    resolve_user_credentials_by_email,
+    tenant_scoped_session,
+)
+from app.models.tenant import BotSetting, Subscription, Tenant, User
+from app.schemas.auth import AuthTokenResponse
+from app.services.auth_profile import get_me_summary
 
 TRIAL_DURATION_DAYS = 7
+INVALID_CREDENTIALS_MSG = "อีเมลหรือรหัสผ่านไม่ถูกต้อง"
+
+__all__ = [
+    "EmailAlreadyRegisteredError",
+    "InvalidCredentialsError",
+    "UserNotFoundError",
+    "dev_login_by_email",
+    "get_me_summary",
+    "login_with_password",
+    "signup_shop",
+]
 
 
 class EmailAlreadyRegisteredError(ValueError):
@@ -27,6 +40,10 @@ class UserNotFoundError(LookupError):
     """Raised when dev login cannot locate a registered user by email."""
 
 
+class InvalidCredentialsError(PermissionError):
+    """Raised when email/password authentication fails."""
+
+
 def _normalize_email(email: str) -> str:
     cleaned = email.strip().lower()
     if "@" not in cleaned or "." not in cleaned.split("@")[-1]:
@@ -34,17 +51,9 @@ def _normalize_email(email: str) -> str:
     return cleaned
 
 
-def _compute_trial_days_remaining(trial_ends_at: datetime | None, *, now: datetime) -> int:
-    if trial_ends_at is None:
-        return 0
-    end = trial_ends_at if trial_ends_at.tzinfo is not None else trial_ends_at.replace(tzinfo=UTC)
-    seconds_left = (end - now).total_seconds()
-    return 0 if seconds_left <= 0 else math.ceil(seconds_left / 86_400)
-
-
-def _issue_dev_token(settings: Settings, *, user_id: UUID, email: str) -> str | None:
-    if settings.app_env in {"development", "test"} and not settings.supabase_jwks_url:
-        return create_dev_access_token(settings, user_id=user_id, email=email)
+def _issue_access_token(settings: Settings, *, user_id: UUID, email: str) -> str | None:
+    if not settings.supabase_jwks_url and settings.effective_jwt_secret():
+        return create_access_token(settings, user_id=user_id, email=email)
     return None
 
 
@@ -54,6 +63,7 @@ async def signup_shop(
     *,
     shop_name: str,
     email: str,
+    password: str | None = None,
     user_id: UUID | None = None,
     now: datetime | None = None,
 ) -> AuthTokenResponse:
@@ -63,9 +73,15 @@ async def signup_shop(
         raise ValueError("Shop name must not be blank")
     cleaned_email = _normalize_email(email)
 
+    password_hash: str | None = None
+    if password is not None:
+        password_hash = hash_password(password)
+    elif settings.app_env in {"staging", "production"} and not settings.supabase_jwks_url:
+        raise ValueError("กรุณากำหนดรหัสผ่านอย่างน้อย 8 ตัวอักษร")
+
     async with session_factory() as lookup_session, lookup_session.begin():
         if await resolve_user_by_email(lookup_session, cleaned_email) is not None:
-            raise EmailAlreadyRegisteredError("Email is already registered")
+            raise EmailAlreadyRegisteredError("อีเมลนี้ถูกใช้งานแล้ว")
 
     ts = now or datetime.now(UTC)
     trial_ends = ts + timedelta(days=TRIAL_DURATION_DAYS)
@@ -83,7 +99,7 @@ async def signup_shop(
         session.add(
             User(
                 id=owner_id, tenant_id=tenant_id, email=cleaned_email,
-                role="owner", is_super_admin=False,
+                password_hash=password_hash, role="owner", is_super_admin=False,
             )
         )
         session.add(BotSetting(tenant_id=tenant_id, shop_name=cleaned_shop))
@@ -95,12 +111,55 @@ async def signup_shop(
         )
 
     return AuthTokenResponse(
-        access_token=_issue_dev_token(settings, user_id=owner_id, email=cleaned_email),
+        access_token=_issue_access_token(settings, user_id=owner_id, email=cleaned_email),
         user_id=owner_id,
         tenant_id=tenant_id,
         email=cleaned_email,
         role="owner",
         shop_name=cleaned_shop,
+        trial_ends_at=trial_ends,
+    )
+
+
+async def login_with_password(
+    session_factory: async_sessionmaker[AsyncSession],
+    settings: Settings,
+    *,
+    email: str,
+    password: str,
+) -> AuthTokenResponse:
+    """Authenticate a registered user by email and password and return a signed JWT."""
+    if settings.supabase_jwks_url:
+        raise PermissionError("Password login is disabled when Supabase Auth is active")
+    if not settings.effective_jwt_secret():
+        raise PermissionError("JWT_SECRET must be configured for password login")
+
+    cleaned_email = _normalize_email(email)
+    async with session_factory() as lookup_session, lookup_session.begin():
+        resolved = await resolve_user_credentials_by_email(lookup_session, cleaned_email)
+
+    if resolved is None:
+        verify_password(password, None)
+        raise InvalidCredentialsError(INVALID_CREDENTIALS_MSG)
+
+    user_id, tenant_id, role_str, stored_hash = resolved
+    if not verify_password(password, stored_hash):
+        raise InvalidCredentialsError(INVALID_CREDENTIALS_MSG)
+
+    async with tenant_scoped_session(session_factory, tenant_id) as session:
+        tenant = (
+            await session.execute(select(Tenant).where(Tenant.id == tenant_id))
+        ).scalar_one()
+        shop_name, trial_ends = tenant.name, tenant.trial_ends_at
+
+    role_val: UserRole = role_str  # type: ignore[assignment]
+    return AuthTokenResponse(
+        access_token=create_access_token(settings, user_id=user_id, email=cleaned_email),
+        user_id=user_id,
+        tenant_id=tenant_id,
+        email=cleaned_email,
+        role=role_val,
+        shop_name=shop_name,
         trial_ends_at=trial_ends,
     )
 
@@ -137,47 +196,4 @@ async def dev_login_by_email(
         role=role_val,
         shop_name=shop_name,
         trial_ends_at=trial_ends,
-    )
-
-
-async def get_me_summary(
-    session_factory: async_sessionmaker[AsyncSession],
-    auth: AuthContext,
-    *,
-    now: datetime | None = None,
-) -> MeResponse:
-    """Load the caller's tenant profile, trial countdown, quota usage, and unread alerts."""
-    ts = now or datetime.now(UTC)
-    month = current_usage_month(ts)
-
-    async with tenant_scoped_session(session_factory, auth.tenant_id) as session:
-        tenant = (
-            await session.execute(select(Tenant).where(Tenant.id == auth.tenant_id))
-        ).scalar_one()
-        usage = (
-            await session.execute(
-                select(UsageMonthly).where(
-                    UsageMonthly.tenant_id == auth.tenant_id, UsageMonthly.month == month
-                )
-            )
-        ).scalar_one_or_none()
-        unread_count = int(
-            (
-                await session.execute(
-                    select(func.count(Notification.id)).where(
-                        Notification.tenant_id == auth.tenant_id, Notification.read_at.is_(None)
-                    )
-                )
-            ).scalar_one()
-        )
-
-    plan = get_plan_config(tenant.plan)
-    return MeResponse(
-        user_id=auth.user_id, tenant_id=auth.tenant_id, email=auth.email,
-        role=auth.role, is_super_admin=auth.is_super_admin, shop_name=tenant.name,
-        plan=tenant.plan, status=tenant.status, trial_ends_at=tenant.trial_ends_at,
-        trial_days_remaining=_compute_trial_days_remaining(tenant.trial_ends_at, now=ts),
-        used_messages=usage.message_count if usage is not None else 0,
-        limit_messages=plan.monthly_messages, max_channels=plan.max_channels,
-        max_documents=plan.max_documents, unread_notifications=unread_count,
     )

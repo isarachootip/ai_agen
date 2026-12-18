@@ -6,6 +6,8 @@ from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+DEFAULT_DEV_JWT_SECRET = "dev-only-change-me-in-production"
+
 
 class Settings(BaseSettings):
     """Typed runtime configuration loaded from environment variables."""
@@ -74,7 +76,9 @@ class Settings(BaseSettings):
     fernet_key: str = ""
     supabase_url: str = ""
     supabase_jwks_url: str = ""
-    dev_jwt_secret: str = "dev-only-change-me-in-production"
+    jwt_secret: str = ""
+    jwt_expire_minutes: int = Field(default=60 * 24 * 7, ge=5, le=60 * 24 * 30)
+    dev_jwt_secret: str = DEFAULT_DEV_JWT_SECRET
     public_api_base_url: str = "http://localhost:8000"
     api_root_path: str = ""
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
@@ -91,14 +95,27 @@ class Settings(BaseSettings):
     rate_limit_customer_per_minute: int = Field(default=20, ge=1)
     usd_to_thb_rate: float = Field(default=35.0, gt=0.0)
 
+    def effective_jwt_secret(self) -> str:
+        """Return active HS256 JWT signing secret, or empty string if unconfigured."""
+        if self.jwt_secret.strip():
+            return self.jwt_secret.strip()
+        dev_secret = self.dev_jwt_secret.strip()
+        if dev_secret and dev_secret != DEFAULT_DEV_JWT_SECRET:
+            return dev_secret
+        if self.app_env in {"development", "test"}:
+            return dev_secret
+        return ""
+
     def validate_production_readiness(self) -> None:
         """Fail fast in staging/production when critical security settings are unsafe."""
         if self.app_env not in {"staging", "production"}:
             return
         if not self.fernet_key.strip():
             raise RuntimeError("FERNET_KEY must be set in staging/production")
-        if self.dev_jwt_secret == "dev-only-change-me-in-production" and not self.supabase_jwks_url:
-            raise RuntimeError("SUPABASE_JWKS_URL must be configured in staging/production")
+        if not self.supabase_jwks_url.strip() and not self.effective_jwt_secret():
+            raise RuntimeError(
+                "JWT_SECRET (or SUPABASE_JWKS_URL) must be configured in staging/production"
+            )
         if "*" in [o.strip() for o in self.cors_origins.split(",")]:
             raise RuntimeError("Wildcard CORS_ORIGINS='*' is forbidden with credentials")
 

@@ -80,6 +80,24 @@ async def resolve_user_by_email(
     return (row[0], row[1], str(row[2]))
 
 
+async def resolve_user_credentials_by_email(
+    session: AsyncSession,
+    email: str,
+) -> tuple[UUID, UUID, str, str | None] | None:
+    """Resolve (user_id, tenant_id, role, password_hash) by email via SECURITY DEFINER SQL."""
+    result = await session.execute(
+        text(
+            "SELECT user_id, tenant_id, role, password_hash "
+            "FROM resolve_user_credentials_by_email(:email)"
+        ),
+        {"email": email.strip().lower()},
+    )
+    row = result.one_or_none()
+    if row is None:
+        return None
+    return (row[0], row[1], str(row[2]), str(row[3]) if row[3] is not None else None)
+
+
 async def record_billing_webhook_event(
     session: AsyncSession,
     *,

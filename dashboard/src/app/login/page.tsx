@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Eye, EyeOff } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { setAccessToken } from "@/lib/auth";
 import type { AuthTokenResponse } from "@/lib/types";
@@ -13,6 +14,8 @@ import { Input } from "@/components/ui/input";
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -21,13 +24,13 @@ export default function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      const res = await apiFetch<AuthTokenResponse>("/auth/dev-login", {
+      const res = await apiFetch<AuthTokenResponse>("/auth/login", {
         method: "POST",
         skipAuth: true,
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, password }),
       });
       if (!res.access_token) {
-        setError("กรุณาเข้าสู่ระบบผ่าน Supabase Auth");
+        setError("ไม่สามารถสร้างเซสชันเข้าสู่ระบบได้ กรุณาตรวจสอบการตั้งค่า JWT_SECRET");
         return;
       }
       setAccessToken(res.access_token);
@@ -55,11 +58,37 @@ export default function LoginPage() {
               <Input
                 id="login-email"
                 type="email"
+                autoComplete="email"
                 required
                 placeholder="owner@yourshop.th"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
+            </div>
+            <div>
+              <label htmlFor="login-password" className="mb-1.5 block text-sm font-medium text-slate-700">
+                รหัสผ่าน
+              </label>
+              <div className="relative">
+                <Input
+                  id="login-password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  required
+                  placeholder="กรอกรหัสผ่านของคุณ"
+                  className="pr-10"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-600"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
             {error ? (
               <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>

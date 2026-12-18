@@ -121,7 +121,7 @@ Recommended minimum VPS spec: **2 vCPU / 4 GB RAM / 40 GB SSD** (4 vCPU / 8 GB R
    API_ROOT_PATH=/api
    CORS_ORIGINS=https://tamdiagent.tamadee.online
    ```
-   Plus `FERNET_KEY`, `GEMINI_API_KEY`, strong DB/MinIO passwords, and `SUPABASE_JWKS_URL` (for `APP_ENV=production`; or `APP_ENV=development` + strong `DEV_JWT_SECRET` for immediate self-serve testing without Supabase).
+   Plus `FERNET_KEY`, `GEMINI_API_KEY`, strong DB/MinIO passwords, and `JWT_SECRET` (generate via `python -c "import secrets; print(secrets.token_urlsafe(48))"`) for built-in Email + Password login in `APP_ENV=production` without Supabase (or `SUPABASE_JWKS_URL` if using Supabase Auth).
 4. Click **Deploy** and verify `https://tamdiagent.tamadee.online/api/health` and `https://tamdiagent.tamadee.online`.
 
 ### Option B: Bare Ubuntu VPS with Caddy (`docker-compose.vps.yml`)

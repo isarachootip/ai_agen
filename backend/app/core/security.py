@@ -39,6 +39,28 @@ def _jwks_client(jwks_url: str) -> PyJWKClient:
     return PyJWKClient(jwks_url)
 
 
+def create_access_token(
+    settings: Settings,
+    *,
+    user_id: UUID,
+    email: str = "",
+    expires_minutes: int | None = None,
+) -> str:
+    """Issue a signed HS256 JWT for built-in password auth or development/tests."""
+    secret = settings.effective_jwt_secret()
+    if not secret:
+        raise RuntimeError("JWT_SECRET must be configured to issue access tokens")
+    ttl = expires_minutes if expires_minutes is not None else settings.jwt_expire_minutes
+    now = datetime.now(UTC)
+    payload: dict[str, object] = {
+        "sub": str(user_id),
+        "email": email,
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(minutes=ttl)).timestamp()),
+    }
+    return jwt.encode(payload, secret, algorithm="HS256")
+
+
 def create_dev_access_token(
     settings: Settings,
     *,
@@ -49,18 +71,16 @@ def create_dev_access_token(
     """Issue a signed HS256 JWT strictly for development and automated tests."""
     if settings.app_env not in {"development", "test"}:
         raise RuntimeError("Dev JWT tokens are forbidden outside development/test")
-    now = datetime.now(UTC)
-    payload: dict[str, object] = {
-        "sub": str(user_id),
-        "email": email,
-        "iat": int(now.timestamp()),
-        "exp": int((now + timedelta(minutes=expires_minutes)).timestamp()),
-    }
-    return jwt.encode(payload, settings.dev_jwt_secret, algorithm="HS256")
+    return create_access_token(
+        settings,
+        user_id=user_id,
+        email=email,
+        expires_minutes=expires_minutes,
+    )
 
 
 def decode_bearer_token(token: str, settings: Settings) -> dict[str, object]:
-    """Decode and validate a Supabase JWKS or dev/test HS256 JWT."""
+    """Decode and validate a Supabase JWKS or built-in HS256 JWT."""
     if settings.supabase_jwks_url:
         signing_key = _jwks_client(settings.supabase_jwks_url).get_signing_key_from_jwt(token)
         decoded = jwt.decode(
@@ -71,16 +91,17 @@ def decode_bearer_token(token: str, settings: Settings) -> dict[str, object]:
         )
         return dict(decoded)
 
-    if settings.app_env in {"development", "test"}:
+    secret = settings.effective_jwt_secret()
+    if secret:
         decoded = jwt.decode(
             token,
-            settings.dev_jwt_secret,
+            secret,
             algorithms=["HS256"],
             options={"verify_aud": False},
         )
         return dict(decoded)
 
-    raise InvalidTokenError("SUPABASE_JWKS_URL must be configured in staging/production")
+    raise InvalidTokenError("JWT_SECRET or SUPABASE_JWKS_URL must be configured")
 
 
 async def resolve_auth_context(

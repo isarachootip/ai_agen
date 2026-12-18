@@ -10,6 +10,8 @@ test("E2E smoke: signup -> upload Thai policy -> wait ready -> playground answer
   await page.goto("/signup");
   await page.fill("#shop-name", "ร้านอีทูอีไทย");
   await page.fill("#signup-email", uniqueEmail);
+  await page.fill("#signup-password", "ThaiShopTest#2026");
+  await page.fill("#signup-password-confirm", "ThaiShopTest#2026");
   await page.getByRole("button", { name: "สร้างบัญชีและเริ่มใช้งาน" }).click();
 
   await expect(page).toHaveURL(/\/onboarding/);
