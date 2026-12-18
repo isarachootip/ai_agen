@@ -76,6 +76,7 @@ class Settings(BaseSettings):
     supabase_jwks_url: str = ""
     dev_jwt_secret: str = "dev-only-change-me-in-production"
     public_api_base_url: str = "http://localhost:8000"
+    api_root_path: str = ""
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     # Payments (Omise)

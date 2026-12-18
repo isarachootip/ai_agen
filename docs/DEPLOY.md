@@ -109,10 +109,20 @@ Then visit `https://app.yourdomain.com/admin` to monitor all tenants, message vo
 
 Recommended minimum VPS spec: **2 vCPU / 4 GB RAM / 40 GB SSD** (4 vCPU / 8 GB RAM for concurrent live voice calls).
 
-### Option A: Coolify on VPS
-1. Connect your GitHub repository in Coolify using **Docker Compose** (`docker-compose.yml`).
-2. Attach domains: `api.yourdomain.com` -> `backend:8000`, `app.yourdomain.com` -> `dashboard:3000`.
-3. Configure production environment variables (`APP_ENV=production`, `FERNET_KEY`, `GEMINI_API_KEY`, `SUPABASE_JWKS_URL`, `PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_API_URL`, `CORS_ORIGINS`, strong DB/MinIO passwords) and click **Deploy**.
+### Option A: Coolify on VPS (Single Domain via `gateway`)
+1. Connect your GitHub repository (`https://github.com/isarachootip/ai_agen`) in Coolify using **Docker Compose** (`docker-compose.yml`).
+2. Attach **one** domain to the **`gateway`** service (port `80`):
+   - `https://tamdiagent.tamadee.online` -> routes `/` to `dashboard:3000` and `/api/*` (stripped) to `backend:8000` with full WebSocket (`wss://`) support.
+   - Leave Domain blank on `backend` and `dashboard`.
+3. Set Environment Variables in Coolify (mark `NEXT_PUBLIC_API_URL` as **Build Variable** as well!):
+   ```env
+   PUBLIC_API_BASE_URL=https://tamdiagent.tamadee.online/api
+   NEXT_PUBLIC_API_URL=https://tamdiagent.tamadee.online/api
+   API_ROOT_PATH=/api
+   CORS_ORIGINS=https://tamdiagent.tamadee.online
+   ```
+   Plus `FERNET_KEY`, `GEMINI_API_KEY`, strong DB/MinIO passwords, and `SUPABASE_JWKS_URL` (for `APP_ENV=production`; or `APP_ENV=development` + strong `DEV_JWT_SECRET` for immediate self-serve testing without Supabase).
+4. Click **Deploy** and verify `https://tamdiagent.tamadee.online/api/health` and `https://tamdiagent.tamadee.online`.
 
 ### Option B: Bare Ubuntu VPS with Caddy (`docker-compose.vps.yml`)
 1. Point DNS `A` records for `app.yourdomain.com` and `api.yourdomain.com` to your VPS IPv4 address, and allow TCP ports `22`, `80`, `443` in `ufw`.

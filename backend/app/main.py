@@ -99,6 +99,7 @@ def create_app(
     application = FastAPI(
         title="Thai AI Chat Agent SaaS",
         version=cfg.app_version,
+        root_path=cfg.api_root_path,
         lifespan=lifespan,
     )
     allowed_origins = [o.strip() for o in cfg.cors_origins.split(",") if o.strip()]

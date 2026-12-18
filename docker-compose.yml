@@ -37,6 +37,7 @@ x-backend-env: &backend-env
   SUPABASE_JWKS_URL: ${SUPABASE_JWKS_URL:-}
   DEV_JWT_SECRET: ${DEV_JWT_SECRET:-dev-only-change-me-in-production}
   PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-http://localhost:8000}
+  API_ROOT_PATH: ${API_ROOT_PATH:-}
   CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
   OMISE_PUBLIC_KEY: ${OMISE_PUBLIC_KEY:-}
   OMISE_SECRET_KEY: ${OMISE_SECRET_KEY:-}
@@ -152,6 +153,19 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+
+  gateway:
+    build:
+      context: ./infra/gateway
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    expose:
+      - "80"
+    depends_on:
+      backend:
+        condition: service_healthy
+      dashboard:
+        condition: service_started
 
 volumes:
   postgres_data:
